@@ -10,6 +10,7 @@ import {
   cancelTicketFirestore,
   checkUserIsStaff,
   createCentreFirestore,
+  deleteCentreFirestore,
   joinCentreQueueFirestore,
   markAsServedFirestore,
   seedDemoFirestore,
@@ -398,6 +399,16 @@ export default function App() {
     return createCentreFirestore(centres, input);
   };
 
+  const handleDeleteLocation = async (centre: FirestoreCentreDoc) => {
+    if (!isAdmin) return;
+    setBusyStaffAction(true);
+    try {
+      await deleteCentreFirestore(centre);
+    } finally {
+      setBusyStaffAction(false);
+    }
+  };
+
   const handleSeedDemo = async () => {
     if (!user || !isStaff) return;
     setBusyStaffAction(true);
@@ -618,6 +629,7 @@ export default function App() {
                 onCallNext={handleCallNext}
                 onMarkAsServed={handleMarkAsServed}
                 onAddLocation={handleAddLocation}
+                onDeleteLocation={handleDeleteLocation}
                 onSeedDemo={handleSeedDemo}
               />
             )}

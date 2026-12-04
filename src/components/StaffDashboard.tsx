@@ -61,6 +61,7 @@ interface StaffDashboardProps {
   onAddLocation: (
     input: NewServiceCentreInput
   ) => Promise<{ newCentreId?: ServiceCentreId; error?: string }>;
+  onDeleteLocation: (centre: FirestoreCentreDoc) => Promise<void>;
   onSeedDemo: () => Promise<void>;
 }
 
@@ -83,6 +84,7 @@ export function StaffDashboard({
   onCallNext,
   onMarkAsServed,
   onAddLocation,
+  onDeleteLocation,
   onSeedDemo,
 }: StaffDashboardProps) {
   const [subView, setSubView] = useState<StaffSubView>('queues');
@@ -90,6 +92,8 @@ export function StaffDashboard({
   const [ticketDetails, setTicketDetails] = useState<Record<string, FirestoreTicketDoc>>({});
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyMessage, setVerifyMessage] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
+  const [confirmDeleteCentre, setConfirmDeleteCentre] = useState<FirestoreCentreDoc | null>(null);
+  const [deletingLocation, setDeletingLocation] = useState(false);
 
   // Add Location form state (staff-only)
   const [name, setName] = useState('');
@@ -647,16 +651,88 @@ export function StaffDashboard({
               <div className="divide-y divide-zinc-100">
                 {centres.map((item) => (
                   <div key={item.id} className="py-2.5 flex items-center justify-between gap-3 text-sm">
-                    <span className="font-medium text-[#1E1035] truncate">{item.name}</span>
-                    <span className="font-mono text-xs font-semibold text-zinc-500 whitespace-nowrap">
-                      {item.ticketPrefix} · {item.avgServiceTimeMinutes}m avg
-                    </span>
+                    <div className="min-w-0">
+                      <div className="font-medium text-[#1E1035] truncate">{item.name}</div>
+                      <div className="font-mono text-xs font-semibold text-zinc-500 whitespace-nowrap">
+                        {item.ticketPrefix} · {item.avgServiceTimeMinutes}m avg · {item.waitingOrder.length} waiting
+                      </div>
+                    </div>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        disabled={busyAction || deletingLocation}
+                        onClick={() => setConfirmDeleteCentre(item)}
+                        aria-label={`Delete ${item.name}`}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
             </div>
           </div>
         </div>
+
+        {isAdmin && confirmDeleteCentre && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-location-title"
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#130924]/60 backdrop-blur-xs"
+          >
+            <div className="bg-white rounded-xl border border-zinc-200 shadow-xl w-full max-w-md p-6 space-y-4">
+              <div className="space-y-1.5">
+                <h3 id="delete-location-title" className="text-lg font-bold text-[#1E1035]">
+                  Delete {confirmDeleteCentre.name}?
+                </h3>
+                <p className="text-sm text-zinc-600 leading-relaxed">
+                  This permanently removes this service centre and clears its{' '}
+                  <span className="font-semibold text-[#1E1035]">
+                    {confirmDeleteCentre.waitingOrder.length +
+                      (confirmDeleteCentre.nowServing ? 1 : 0)}{' '}
+                    active ticket(s)
+                  </span>{' '}
+                  from Firestore. This action cannot be undone.
+                </p>
+              </div>
+              <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  disabled={deletingLocation}
+                  onClick={() => setConfirmDeleteCentre(null)}
+                  className="px-4 py-2.5 min-h-[42px] text-sm font-semibold text-[#1E1035] bg-zinc-100 hover:bg-zinc-200 rounded-lg transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingLocation}
+                  onClick={async () => {
+                    const target = confirmDeleteCentre;
+                    setDeletingLocation(true);
+                    try {
+                      await onDeleteLocation(target);
+                      const remaining = centres.filter((c) => c.id !== target.id);
+                      if (selectedCentreId === target.id) {
+                        setSelectedCentreId(remaining[0]?.id ?? '');
+                      }
+                      setConfirmDeleteCentre(null);
+                    } finally {
+                      setDeletingLocation(false);
+                    }
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[42px] text-sm font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>{deletingLocation ? 'Deleting...' : 'Delete Location'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -948,12 +1024,12 @@ export function StaffDashboard({
               className="lg:col-span-5 bg-white rounded-xl border border-zinc-200 shadow-sm p-6 space-y-6"
             >
               <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <div className="w-10 h-10 rounded-lg bg-[#1E1035] text-white flex items-center justify-center shrink-0">
                     <ActiveIcon className="w-5 h-5" />
                   </div>
-                  <div>
-                    <h3 id="now-serving-heading" className="text-base font-bold text-[#1E1035]">
+                  <div className="min-w-0">
+                    <h3 id="now-serving-heading" className="text-base font-bold text-[#1E1035] truncate">
                       {activeCentre.name}
                     </h3>
                     <p className="text-xs text-zinc-500">
@@ -961,6 +1037,18 @@ export function StaffDashboard({
                     </p>
                   </div>
                 </div>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    disabled={busyAction || deletingLocation}
+                    onClick={() => setConfirmDeleteCentre(activeCentre)}
+                    aria-label={`Delete ${activeCentre.name}`}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:opacity-50 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </button>
+                )}
               </div>
 
               <div className="pt-5 border-t border-zinc-100 space-y-2">
@@ -1140,6 +1228,64 @@ export function StaffDashboard({
           </div>
         );
       })()}
+
+      {isAdmin && confirmDeleteCentre && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-location-queue-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#130924]/60 backdrop-blur-xs"
+        >
+          <div className="bg-white rounded-xl border border-zinc-200 shadow-xl w-full max-w-md p-6 space-y-4">
+            <div className="space-y-1.5">
+              <h3 id="delete-location-queue-title" className="text-lg font-bold text-[#1E1035]">
+                Delete {confirmDeleteCentre.name}?
+              </h3>
+              <p className="text-sm text-zinc-600 leading-relaxed">
+                This permanently removes this service centre and clears its{' '}
+                <span className="font-semibold text-[#1E1035]">
+                  {confirmDeleteCentre.waitingOrder.length +
+                    (confirmDeleteCentre.nowServing ? 1 : 0)}{' '}
+                  active ticket(s)
+                </span>{' '}
+                from Firestore. This action cannot be undone.
+              </p>
+            </div>
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                disabled={deletingLocation}
+                onClick={() => setConfirmDeleteCentre(null)}
+                className="px-4 py-2.5 min-h-[42px] text-sm font-semibold text-[#1E1035] bg-zinc-100 hover:bg-zinc-200 rounded-lg transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingLocation}
+                onClick={async () => {
+                  const target = confirmDeleteCentre;
+                  setDeletingLocation(true);
+                  try {
+                    await onDeleteLocation(target);
+                    const remaining = centres.filter((c) => c.id !== target.id);
+                    if (selectedCentreId === target.id) {
+                      setSelectedCentreId(remaining[0]?.id ?? '');
+                    }
+                    setConfirmDeleteCentre(null);
+                  } finally {
+                    setDeletingLocation(false);
+                  }
+                }}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[42px] text-sm font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>{deletingLocation ? 'Deleting...' : 'Delete Location'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

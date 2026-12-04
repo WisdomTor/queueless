@@ -488,6 +488,28 @@ export async function createCentreFirestore(
   }
 }
 
+export async function deleteCentreFirestore(centre: FirestoreCentreDoc): Promise<void> {
+  const path = `centres/${centre.id}`;
+  const batch = writeBatch(db);
+
+  const ticketIds = new Set<string>(centre.waitingOrder.map((slot) => slot.ticketId));
+  if (centre.nowServing?.ticketId) {
+    ticketIds.add(centre.nowServing.ticketId);
+  }
+  for (const ticketId of ticketIds) {
+    if (ticketId) {
+      batch.delete(doc(db, 'tickets', ticketId));
+    }
+  }
+  batch.delete(doc(db, 'centres', centre.id));
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function seedDemoFirestore(
   staffUser: User,
   existingCentreIds: string[] = []
