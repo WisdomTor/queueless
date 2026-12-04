@@ -11,13 +11,16 @@ import {
   ArrowLeft,
   AlertCircle,
   Lock,
-  LogIn,
   LogOut,
+  MailCheck,
+  RefreshCw,
   ShieldAlert,
   UserPlus,
   Trash2,
   RotateCcw,
 } from 'lucide-react';
+import { AuthForm } from './AuthPanel';
+import { formatAuthError, resendVerification } from '../lib/authHelpers';
 import {
   CentreIconKey,
   NewServiceCentreInput,
@@ -43,13 +46,15 @@ interface StaffDashboardProps {
   centres: FirestoreCentreDoc[];
   centresLoading: boolean;
   user: User | null;
+  emailVerified: boolean;
   authLoading: boolean;
   isStaff: boolean;
   isAdmin: boolean;
   staffCheckLoading: boolean;
   busyAction: boolean;
-  onSignIn: () => Promise<void>;
+  onSignIn: () => Promise<User | null>;
   onSignOut: () => Promise<void>;
+  onRefreshVerification: () => Promise<boolean>;
   onBackToStudent: () => void;
   onCallNext: (centreId: ServiceCentreId) => Promise<void>;
   onMarkAsServed: (centreId: ServiceCentreId) => Promise<void>;
@@ -65,6 +70,7 @@ export function StaffDashboard({
   centres,
   centresLoading,
   user,
+  emailVerified,
   authLoading,
   isStaff,
   isAdmin,
@@ -72,6 +78,7 @@ export function StaffDashboard({
   busyAction,
   onSignIn,
   onSignOut,
+  onRefreshVerification,
   onBackToStudent,
   onCallNext,
   onMarkAsServed,
@@ -81,6 +88,8 @@ export function StaffDashboard({
   const [subView, setSubView] = useState<StaffSubView>('queues');
   const [selectedCentreId, setSelectedCentreId] = useState<ServiceCentreId>('cafeteria');
   const [ticketDetails, setTicketDetails] = useState<Record<string, FirestoreTicketDoc>>({});
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [verifyMessage, setVerifyMessage] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
 
   // Add Location form state (staff-only)
   const [name, setName] = useState('');
@@ -147,32 +156,129 @@ export function StaffDashboard({
   // 2. Unauthenticated Gate
   if (!user) {
     return (
-      <div className="bg-white rounded-xl border border-zinc-200 shadow-sm p-8 sm:p-10 max-w-lg mx-auto my-6 space-y-6 text-center">
-        <div className="w-12 h-12 rounded-xl bg-[#1E1035] text-white flex items-center justify-center mx-auto">
-          <Lock className="w-5 h-5" />
-        </div>
-        <div className="space-y-2">
+      <div className="bg-white rounded-xl border border-zinc-200 shadow-sm p-7 sm:p-9 max-w-md mx-auto my-6 space-y-6">
+        <div className="text-center space-y-2.5">
+          <div className="w-12 h-12 rounded-xl bg-[#1E1035] text-white flex items-center justify-center mx-auto">
+            <Lock className="w-5 h-5" />
+          </div>
           <h2 className="text-xl font-bold text-[#1E1035]">Staff Sign-In Required</h2>
           <p className="text-sm text-zinc-600 leading-relaxed">
-            The Staff Queue Console and Location Manager are restricted to authorized FUTMINNA
-            staff. Sign in with your verified staff Google account to continue.
+            Sign in with your authorized FUTMINNA staff email &amp; password or Google account to
+            access the Staff Queue Console.
           </p>
         </div>
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-          <button
-            type="button"
-            onClick={() => void onSignIn()}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] text-sm font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <LogIn className="w-4 h-4" />
-            <span>Sign in with Google</span>
-          </button>
+
+        <AuthForm
+          onGoogleSignIn={onSignIn}
+          reviewerDemo={{
+            email: 'stuffworks101@gmail.com',
+            password: 'helloworld123',
+          }}
+        />
+
+        <div className="pt-2 border-t border-zinc-100 text-center">
           <button
             type="button"
             onClick={onBackToStudent}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] text-sm font-semibold text-[#1E1035] bg-zinc-100 hover:bg-zinc-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 text-xs font-semibold text-zinc-600 hover:text-[#1E1035] py-1.5 cursor-pointer"
           >
+            <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Student Portal</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // 2.5 Email Verification Gate (for Email/Password accounts not yet verified)
+  if (!emailVerified) {
+    const handleResend = async () => {
+      setVerifyBusy(true);
+      setVerifyMessage(null);
+      try {
+        await resendVerification(user);
+        setVerifyMessage({
+          type: 'info',
+          text: `Verification email sent to ${user.email}. Click the link in your inbox, then press Refresh.`,
+        });
+      } catch (err) {
+        setVerifyMessage({
+          type: 'error',
+          text: formatAuthError(err),
+        });
+      } finally {
+        setVerifyBusy(false);
+      }
+    };
+
+    const handleCheckVerified = async () => {
+      setVerifyBusy(true);
+      setVerifyMessage(null);
+      try {
+        const verified = await onRefreshVerification();
+        if (!verified) {
+          setVerifyMessage({
+            type: 'error',
+            text: 'Your email is not verified yet. Please click the verification link in your inbox first.',
+          });
+        }
+      } finally {
+        setVerifyBusy(false);
+      }
+    };
+
+    return (
+      <div className="bg-white rounded-xl border border-zinc-200 shadow-sm p-8 sm:p-10 max-w-lg mx-auto my-6 space-y-6 text-center">
+        <div className="w-12 h-12 rounded-xl bg-[#1E1035] text-white flex items-center justify-center mx-auto">
+          <MailCheck className="w-5 h-5" />
+        </div>
+        <div className="space-y-2">
+          <h2 className="text-xl font-bold text-[#1E1035]">Verify Your Email Address</h2>
+          <p className="text-sm text-zinc-600 leading-relaxed">
+            You are signed in as{' '}
+            <span className="font-semibold text-[#1E1035]">{user.email}</span>. For security,
+            Firestore requires a verified email before granting Staff Console access.
+          </p>
+        </div>
+
+        {verifyMessage && (
+          <div
+            role={verifyMessage.type === 'error' ? 'alert' : 'status'}
+            className={`text-left text-xs p-3.5 rounded-lg border ${
+              verifyMessage.type === 'error'
+                ? 'bg-red-50 border-red-200 text-red-800'
+                : 'bg-violet-50 border-violet-200 text-[#1E1035]'
+            }`}
+          >
+            {verifyMessage.text}
+          </div>
+        )}
+
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
+          <button
+            type="button"
+            disabled={verifyBusy}
+            onClick={() => void handleCheckVerified()}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] text-sm font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <RefreshCw className="w-4 h-4" />
+            <span>{verifyBusy ? 'Checking...' : "I've Verified — Refresh"}</span>
+          </button>
+          <button
+            type="button"
+            disabled={verifyBusy}
+            onClick={() => void handleResend()}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] text-sm font-semibold text-[#1E1035] bg-zinc-100 hover:bg-zinc-200 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <span>Resend Email</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void onSignOut()}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] text-sm font-semibold text-zinc-600 hover:text-[#1E1035] bg-zinc-100 hover:bg-zinc-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Sign Out</span>
           </button>
         </div>
       </div>

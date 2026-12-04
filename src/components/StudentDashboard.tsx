@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   Users,
@@ -10,6 +11,8 @@ import {
   LogIn,
   LogOut,
   AlertCircle,
+  MailCheck,
+  RefreshCw,
 } from 'lucide-react';
 import {
   ServiceCentreId,
@@ -21,12 +24,14 @@ import {
   FirestoreTicketDoc,
 } from '../lib/firestoreQueue';
 import { getCentreIcon } from '../lib/centreIcons';
+import { formatAuthError, resendVerification } from '../lib/authHelpers';
 
 interface StudentDashboardProps {
   centres: FirestoreCentreDoc[];
   centresLoading: boolean;
   myTickets: FirestoreTicketDoc[];
   user: User | null;
+  emailVerified: boolean;
   authLoading: boolean;
   studentName: string;
   busyCentreId: string | null;
@@ -36,7 +41,8 @@ interface StudentDashboardProps {
     ticketNumber: string;
     centreName: string;
   } | null;
-  onSignIn: () => Promise<void>;
+  onOpenAuthModal: () => void;
+  onRefreshVerification: () => Promise<boolean>;
   onSignOut: () => Promise<void>;
   onStudentNameChange: (name: string) => void;
   onJoinQueue: (centreId: ServiceCentreId) => Promise<void>;
@@ -59,12 +65,14 @@ export function StudentDashboard({
   centresLoading,
   myTickets,
   user,
+  emailVerified,
   authLoading,
   studentName,
   busyCentreId,
   actionError,
   lastServedBanner,
-  onSignIn,
+  onOpenAuthModal,
+  onRefreshVerification,
   onSignOut,
   onStudentNameChange,
   onJoinQueue,
@@ -72,6 +80,8 @@ export function StudentDashboard({
   onDismissBanner,
   onGoToStaff,
 }: StudentDashboardProps) {
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
   const activeTicketsByCentre = new Map<string, FirestoreTicketDoc>();
   for (const ticket of myTickets) {
     if (ticket.status === 'waiting' || ticket.status === 'called') {
@@ -141,19 +151,80 @@ export function StudentDashboard({
         ) : (
           <>
             <div className="text-xs sm:text-sm text-zinc-600">
-              Sign in with Google to claim a ticket and track your live queue position across devices.
+              Sign in with Email or Google to claim a ticket and track your live queue position across devices.
             </div>
             <button
               type="button"
-              onClick={() => void onSignIn()}
+              onClick={onOpenAuthModal}
               className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[38px] text-xs font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] rounded-lg transition-colors whitespace-nowrap self-start sm:self-auto cursor-pointer"
             >
               <LogIn className="w-3.5 h-3.5" />
-              <span>Sign in with Google</span>
+              <span>Sign In</span>
             </button>
           </>
         )}
       </div>
+
+      {/* Email Verification Prompt for Unverified Email/Password Users */}
+      {user && !emailVerified && (
+        <div
+          role="status"
+          className="bg-white border border-violet-200 rounded-xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs"
+        >
+          <div className="flex items-start gap-3">
+            <MailCheck className="w-5 h-5 text-[#6D28D9] shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <div className="text-sm font-semibold text-[#1E1035]">
+                Verify your email address to join queues
+              </div>
+              <p className="text-xs text-zinc-600">
+                {verifyNotice ||
+                  `We sent a verification link to ${user.email}. Click the link in your inbox, then press Refresh.`}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={verifyBusy}
+              onClick={async () => {
+                setVerifyBusy(true);
+                setVerifyNotice(null);
+                try {
+                  const ok = await onRefreshVerification();
+                  if (!ok) {
+                    setVerifyNotice('Still waiting on verification. Click the link in your inbox first.');
+                  }
+                } finally {
+                  setVerifyBusy(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>{verifyBusy ? 'Checking...' : "I've Verified — Refresh"}</span>
+            </button>
+            <button
+              type="button"
+              disabled={verifyBusy}
+              onClick={async () => {
+                setVerifyBusy(true);
+                try {
+                  await resendVerification(user);
+                  setVerifyNotice(`Verification link re-sent to ${user.email}.`);
+                } catch (err) {
+                  setVerifyNotice(formatAuthError(err));
+                } finally {
+                  setVerifyBusy(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1E1035] bg-zinc-100 hover:bg-zinc-200 disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+            >
+              <span>Resend Email</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Action Error Alert */}
       {actionError && (

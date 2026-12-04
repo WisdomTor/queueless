@@ -19,6 +19,8 @@ import {
 import { LandingPage } from './components/LandingPage';
 import { StudentDashboard } from './components/StudentDashboard';
 import { StaffDashboard } from './components/StaffDashboard';
+import { AuthModal } from './components/AuthPanel';
+import { refreshAuthUser } from './lib/authHelpers';
 
 type AppView = 'landing' | 'student' | 'staff';
 
@@ -27,10 +29,13 @@ export default function App() {
 
   // Firebase Auth & Staff RBAC state
   const [user, setUser] = useState<User | null>(null);
+  const [emailVerified, setEmailVerified] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
   const [isStaff, setIsStaff] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [staffCheckLoading, setStaffCheckLoading] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [pendingJoinCentreId, setPendingJoinCentreId] = useState<ServiceCentreId | null>(null);
 
   // Live Firestore collections
   const [centres, setCentres] = useState<FirestoreCentreDoc[]>([]);
@@ -55,6 +60,7 @@ export default function App() {
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
       setUser(nextUser);
+      setEmailVerified(Boolean(nextUser?.emailVerified));
       setAuthLoading(false);
       setActionError(null);
 
@@ -90,7 +96,7 @@ export default function App() {
 
   // 3. Subscribe to signed-in student's own tickets
   useEffect(() => {
-    if (!user || !user.emailVerified) {
+    if (!user || !emailVerified) {
       setMyTickets([]);
       return;
     }
@@ -114,7 +120,7 @@ export default function App() {
       setMyTickets(tickets);
     });
     return () => unsubscribe();
-  }, [user, centres]);
+  }, [user, emailVerified, centres]);
 
   // 4. Auto-seed initial demo data once when authorized staff signs into an empty database
   useEffect(() => {
@@ -136,6 +142,22 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleRefreshVerification = async (): Promise<boolean> => {
+    if (!user) return false;
+    const refreshed = await refreshAuthUser(user);
+    const verified = Boolean(refreshed.emailVerified);
+    setEmailVerified(verified);
+    if (verified) {
+      setStaffCheckLoading(true);
+      const role = await checkUserIsStaff(refreshed);
+      setIsStaff(role.isStaff);
+      setIsAdmin(role.isAdmin);
+      setStaffCheckLoading(false);
+      setActionError(null);
+    }
+    return verified;
+  };
+
   const handleSignIn = async (): Promise<User | null> => {
     setActionError(null);
     try {
@@ -152,17 +174,11 @@ export default function App() {
 
   const handleSignOut = async () => {
     setActionError(null);
+    setPendingJoinCentreId(null);
     await signOut(auth);
   };
 
-  const handleJoinQueue = async (centreId: ServiceCentreId) => {
-    setActionError(null);
-    let activeUser = user;
-    if (!activeUser) {
-      activeUser = await handleSignIn();
-      if (!activeUser) return;
-    }
-
+  const executeJoinQueue = async (centreId: ServiceCentreId, activeUser: User) => {
     setBusyCentreId(centreId);
     try {
       await joinCentreQueueFirestore(centreId, activeUser, studentName);
@@ -176,6 +192,20 @@ export default function App() {
     } finally {
       setBusyCentreId(null);
     }
+  };
+
+  const handleJoinQueue = async (centreId: ServiceCentreId) => {
+    setActionError(null);
+    if (!user) {
+      setPendingJoinCentreId(centreId);
+      setAuthModalOpen(true);
+      return;
+    }
+    if (!emailVerified) {
+      setActionError('Please verify your email address above before joining a queue.');
+      return;
+    }
+    await executeJoinQueue(centreId, user);
   };
 
   const handleCancelTicket = async (centreId: ServiceCentreId, ticketId: string) => {
@@ -310,7 +340,7 @@ export default function App() {
             ) : (
               <button
                 type="button"
-                onClick={() => void handleSignIn()}
+                onClick={() => setAuthModalOpen(true)}
                 className="inline-flex items-center px-4 py-2 text-xs font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
               >
                 Sign In
@@ -394,14 +424,14 @@ export default function App() {
                 centresLoading={centresLoading}
                 myTickets={myTickets}
                 user={user}
+                emailVerified={emailVerified}
                 authLoading={authLoading}
                 studentName={studentName}
                 busyCentreId={busyCentreId}
                 actionError={actionError}
                 lastServedBanner={lastServedBanner}
-                onSignIn={async () => {
-                  await handleSignIn();
-                }}
+                onOpenAuthModal={() => setAuthModalOpen(true)}
+                onRefreshVerification={handleRefreshVerification}
                 onSignOut={handleSignOut}
                 onStudentNameChange={setStudentName}
                 onJoinQueue={handleJoinQueue}
@@ -414,15 +444,15 @@ export default function App() {
                 centres={centres}
                 centresLoading={centresLoading}
                 user={user}
+                emailVerified={emailVerified}
                 authLoading={authLoading}
                 isStaff={isStaff}
                 isAdmin={isAdmin}
                 staffCheckLoading={staffCheckLoading}
                 busyAction={busyStaffAction}
-                onSignIn={async () => {
-                  await handleSignIn();
-                }}
+                onSignIn={handleSignIn}
                 onSignOut={handleSignOut}
+                onRefreshVerification={handleRefreshVerification}
                 onBackToStudent={() => navigateTo('student')}
                 onCallNext={handleCallNext}
                 onMarkAsServed={handleMarkAsServed}
@@ -433,6 +463,22 @@ export default function App() {
           </main>
         </>
       )}
+
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => {
+          setAuthModalOpen(false);
+          setPendingJoinCentreId(null);
+        }}
+        onGoogleSignIn={handleSignIn}
+        onAuthSuccess={(signedInUser) => {
+          const targetCentre = pendingJoinCentreId;
+          setPendingJoinCentreId(null);
+          if (targetCentre && signedInUser.emailVerified) {
+            void executeJoinQueue(targetCentre, signedInUser);
+          }
+        }}
+      />
 
       {/* Quiet Footer */}
       <footer className="border-t border-zinc-200 bg-white mt-auto">
