@@ -1,19 +1,21 @@
-import { useEffect, useState } from 'react';
-import { RotateCcw, GraduationCap, ShieldCheck } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import { GraduationCap, ShieldCheck } from 'lucide-react';
+import { auth, googleProvider } from './firebase';
+import { NewServiceCentreInput, ServiceCentreId } from './lib/queue';
 import {
-  NewServiceCentreInput,
-  QueueState,
-  STORAGE_KEY,
-  ServiceCentreId,
-  addServiceCentre,
-  callNextInQueue,
-  cancelCentreTicket,
-  createSeedState,
-  joinCentreQueue,
-  loadQueueState,
-  markCurrentAsServed,
-  saveQueueState,
-} from './lib/queue';
+  FirestoreCentreDoc,
+  FirestoreTicketDoc,
+  callNextFirestore,
+  cancelTicketFirestore,
+  checkUserIsStaff,
+  createCentreFirestore,
+  joinCentreQueueFirestore,
+  markAsServedFirestore,
+  seedDemoFirestore,
+  subscribeToCentres,
+  subscribeToMyTickets,
+} from './lib/firestoreQueue';
 import { LandingPage } from './components/LandingPage';
 import { StudentDashboard } from './components/StudentDashboard';
 import { StaffDashboard } from './components/StaffDashboard';
@@ -21,77 +23,223 @@ import { StaffDashboard } from './components/StaffDashboard';
 type AppView = 'landing' | 'student' | 'staff';
 
 export default function App() {
-  const [queueState, setQueueState] = useState<QueueState>(() => loadQueueState());
   const [activeView, setActiveView] = useState<AppView>('landing');
-  const [studentName, setStudentName] = useState<string>('');
 
-  // Persist every state change immediately to localStorage
-  useEffect(() => {
-    saveQueueState(queueState);
-  }, [queueState]);
+  // Firebase Auth & Staff RBAC state
+  const [user, setUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [isStaff, setIsStaff] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [staffCheckLoading, setStaffCheckLoading] = useState(false);
 
-  // Sync changes seamlessly across browser tabs using the same queue data
+  // Live Firestore collections
+  const [centres, setCentres] = useState<FirestoreCentreDoc[]>([]);
+  const [centresLoading, setCentresLoading] = useState(true);
+  const [myTickets, setMyTickets] = useState<FirestoreTicketDoc[]>([]);
+
+  // UI feedback states
+  const [studentName, setStudentName] = useState('');
+  const [busyCentreId, setBusyCentreId] = useState<string | null>(null);
+  const [busyStaffAction, setBusyStaffAction] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [lastServedBanner, setLastServedBanner] = useState<{
+    centreId: ServiceCentreId;
+    ticketNumber: string;
+    centreName: string;
+  } | null>(null);
+
+  const prevTicketStatusRef = useRef<Map<string, string>>(new Map());
+  const autoSeededRef = useRef(false);
+
+  // 1. Subscribe to Firebase Auth
   useEffect(() => {
-    const handleStorage = (event: StorageEvent) => {
-      if (event.key === STORAGE_KEY) {
-        setQueueState(loadQueueState());
+    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthLoading(false);
+      setActionError(null);
+
+      if (nextUser) {
+        setStaffCheckLoading(true);
+        const role = await checkUserIsStaff(nextUser);
+        setIsStaff(role.isStaff);
+        setIsAdmin(role.isAdmin);
+        setStaffCheckLoading(false);
+      } else {
+        setIsStaff(false);
+        setIsAdmin(false);
+        setMyTickets([]);
+        prevTicketStatusRef.current.clear();
       }
-    };
-    window.addEventListener('storage', handleStorage);
-    return () => window.removeEventListener('storage', handleStorage);
+    });
+    return () => unsubscribe();
   }, []);
+
+  // 2. Subscribe to public non-PII service centres
+  useEffect(() => {
+    const unsubscribe = subscribeToCentres(
+      (data) => {
+        setCentres(data);
+        setCentresLoading(false);
+      },
+      () => {
+        setCentresLoading(false);
+      }
+    );
+    return () => unsubscribe();
+  }, []);
+
+  // 3. Subscribe to signed-in student's own tickets
+  useEffect(() => {
+    if (!user || !user.emailVerified) {
+      setMyTickets([]);
+      return;
+    }
+    const unsubscribe = subscribeToMyTickets(user.uid, (tickets) => {
+      // Detect if an active ticket owned by this user just transitioned to 'served'
+      for (const t of tickets) {
+        const prevStatus = prevTicketStatusRef.current.get(t.id);
+        if (
+          (prevStatus === 'waiting' || prevStatus === 'called') &&
+          t.status === 'served'
+        ) {
+          const matchedCentre = centres.find((c) => c.id === t.centreId);
+          setLastServedBanner({
+            centreId: t.centreId,
+            ticketNumber: t.ticketNumber,
+            centreName: matchedCentre?.name ?? t.centreId,
+          });
+        }
+        prevTicketStatusRef.current.set(t.id, t.status);
+      }
+      setMyTickets(tickets);
+    });
+    return () => unsubscribe();
+  }, [user, centres]);
+
+  // 4. Auto-seed initial demo data once when authorized staff signs into an empty database
+  useEffect(() => {
+    if (
+      !centresLoading &&
+      centres.length === 0 &&
+      user &&
+      isStaff &&
+      !autoSeededRef.current
+    ) {
+      autoSeededRef.current = true;
+      void seedDemoFirestore(user, []);
+    }
+  }, [centresLoading, centres.length, user, isStaff]);
 
   const navigateTo = (view: AppView) => {
     setActiveView(view);
+    setActionError(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleJoinQueue = (centreId: ServiceCentreId) => {
-    setQueueState((prev) => joinCentreQueue(prev, centreId, studentName));
-  };
-
-  const handleCancelTicket = (centreId: ServiceCentreId, ticketId: string) => {
-    setQueueState((prev) => cancelCentreTicket(prev, centreId, ticketId));
-  };
-
-  const handleCallNext = (centreId: ServiceCentreId) => {
-    setQueueState((prev) => callNextInQueue(prev, centreId));
-  };
-
-  const handleMarkAsServed = (centreId: ServiceCentreId) => {
-    setQueueState((prev) => markCurrentAsServed(prev, centreId));
-  };
-
-  const handleAddLocation = (
-    input: NewServiceCentreInput
-  ): { newCentreId?: ServiceCentreId; error?: string } => {
-    const result = addServiceCentre(queueState, input);
-    if (result.error) {
-      return { error: result.error };
+  const handleSignIn = async (): Promise<User | null> => {
+    setActionError(null);
+    try {
+      const cred = await signInWithPopup(auth, googleProvider);
+      return cred.user;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Sign-in was cancelled or failed.';
+      if (!msg.includes('popup-closed-by-user')) {
+        setActionError(msg);
+      }
+      return null;
     }
-    setQueueState(result.state);
-    return { newCentreId: result.newCentreId };
   };
 
-  const handleDismissBanner = () => {
-    setQueueState((prev) => ({ ...prev, lastServedBanner: null }));
+  const handleSignOut = async () => {
+    setActionError(null);
+    await signOut(auth);
   };
 
-  const handleResetDemo = () => {
-    const seeded = createSeedState();
-    setQueueState(seeded);
-    saveQueueState(seeded);
+  const handleJoinQueue = async (centreId: ServiceCentreId) => {
+    setActionError(null);
+    let activeUser = user;
+    if (!activeUser) {
+      activeUser = await handleSignIn();
+      if (!activeUser) return;
+    }
+
+    setBusyCentreId(centreId);
+    try {
+      await joinCentreQueueFirestore(centreId, activeUser, studentName);
+      if (lastServedBanner?.centreId === centreId) {
+        setLastServedBanner(null);
+      }
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Could not join queue. Please try again.'
+      );
+    } finally {
+      setBusyCentreId(null);
+    }
   };
 
-  const totalWaiting = Object.values(queueState.centres).reduce(
-    (sum, record) => sum + record.waiting.length,
+  const handleCancelTicket = async (centreId: ServiceCentreId, ticketId: string) => {
+    setActionError(null);
+    setBusyCentreId(centreId);
+    try {
+      await cancelTicketFirestore(centreId, ticketId);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Could not cancel ticket. Please try again.'
+      );
+    } finally {
+      setBusyCentreId(null);
+    }
+  };
+
+  const handleCallNext = async (centreId: ServiceCentreId) => {
+    setBusyStaffAction(true);
+    try {
+      await callNextFirestore(centreId);
+    } finally {
+      setBusyStaffAction(false);
+    }
+  };
+
+  const handleMarkAsServed = async (centreId: ServiceCentreId) => {
+    setBusyStaffAction(true);
+    try {
+      await markAsServedFirestore(centreId);
+    } finally {
+      setBusyStaffAction(false);
+    }
+  };
+
+  const handleAddLocation = async (
+    input: NewServiceCentreInput
+  ): Promise<{ newCentreId?: ServiceCentreId; error?: string }> => {
+    return createCentreFirestore(centres, input);
+  };
+
+  const handleSeedDemo = async () => {
+    if (!user || !isStaff) return;
+    setBusyStaffAction(true);
+    try {
+      await seedDemoFirestore(
+        user,
+        centres.map((c) => c.id)
+      );
+    } finally {
+      setBusyStaffAction(false);
+    }
+  };
+
+  const totalWaiting = centres.reduce(
+    (sum, centre) => sum + centre.waitingOrder.length,
     0
   );
 
   const centreSummaryText =
-    queueState.centresConfig.length <= 3
-      ? queueState.centresConfig.map((c) => c.name).join(', ')
-      : `${queueState.centresConfig.length} campus service centres`;
+    centres.length === 0
+      ? 'Main Cafeteria, School Clinic, ICT Centre'
+      : centres.length <= 3
+        ? centres.map((c) => c.name).join(', ')
+        : `${centres.length} campus service centres`;
 
   return (
     <div id="top" className="min-h-screen flex flex-col bg-[#F7F6FA] text-[#1E1035]">
@@ -151,14 +299,21 @@ export default function App() {
               >
                 Join a Queue
               </button>
+            ) : user ? (
+              <button
+                type="button"
+                onClick={() => void handleSignOut()}
+                className="inline-flex items-center px-3.5 py-2 text-xs font-semibold text-white bg-white/10 hover:bg-white/20 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+              >
+                Sign Out
+              </button>
             ) : (
               <button
                 type="button"
-                onClick={handleResetDemo}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-white/10 hover:bg-white/20 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+                onClick={() => void handleSignIn()}
+                className="inline-flex items-center px-4 py-2 text-xs font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset Demo</span>
+                Sign In
               </button>
             )}
           </div>
@@ -168,7 +323,8 @@ export default function App() {
       {activeView === 'landing' ? (
         <main className="flex-1">
           <LandingPage
-            state={queueState}
+            centres={centres}
+            centresLoading={centresLoading}
             onEnterStudent={() => navigateTo('student')}
             onEnterStaff={() => navigateTo('staff')}
           />
@@ -203,7 +359,7 @@ export default function App() {
                   type="button"
                   role="tab"
                   aria-selected={activeView === 'student'}
-                  onClick={() => setActiveView('student')}
+                  onClick={() => navigateTo('student')}
                   className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 ${
                     activeView === 'student'
                       ? 'bg-[#6D28D9] text-white shadow-xs'
@@ -217,7 +373,7 @@ export default function App() {
                   type="button"
                   role="tab"
                   aria-selected={activeView === 'staff'}
-                  onClick={() => setActiveView('staff')}
+                  onClick={() => navigateTo('staff')}
                   className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 ${
                     activeView === 'staff'
                       ? 'bg-[#6D28D9] text-white shadow-xs'
@@ -234,19 +390,44 @@ export default function App() {
           <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
             {activeView === 'student' ? (
               <StudentDashboard
-                state={queueState}
+                centres={centres}
+                centresLoading={centresLoading}
+                myTickets={myTickets}
+                user={user}
+                authLoading={authLoading}
                 studentName={studentName}
+                busyCentreId={busyCentreId}
+                actionError={actionError}
+                lastServedBanner={lastServedBanner}
+                onSignIn={async () => {
+                  await handleSignIn();
+                }}
+                onSignOut={handleSignOut}
                 onStudentNameChange={setStudentName}
                 onJoinQueue={handleJoinQueue}
                 onCancelTicket={handleCancelTicket}
-                onDismissBanner={handleDismissBanner}
+                onDismissBanner={() => setLastServedBanner(null)}
+                onGoToStaff={() => navigateTo('staff')}
               />
             ) : (
               <StaffDashboard
-                state={queueState}
+                centres={centres}
+                centresLoading={centresLoading}
+                user={user}
+                authLoading={authLoading}
+                isStaff={isStaff}
+                isAdmin={isAdmin}
+                staffCheckLoading={staffCheckLoading}
+                busyAction={busyStaffAction}
+                onSignIn={async () => {
+                  await handleSignIn();
+                }}
+                onSignOut={handleSignOut}
+                onBackToStudent={() => navigateTo('student')}
                 onCallNext={handleCallNext}
                 onMarkAsServed={handleMarkAsServed}
                 onAddLocation={handleAddLocation}
+                onSeedDemo={handleSeedDemo}
               />
             )}
           </main>

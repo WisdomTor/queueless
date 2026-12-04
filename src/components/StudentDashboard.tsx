@@ -1,3 +1,4 @@
+import { User } from 'firebase/auth';
 import {
   Users,
   Clock,
@@ -6,41 +7,167 @@ import {
   X,
   CheckCircle2,
   BellRing,
+  LogIn,
+  LogOut,
+  AlertCircle,
 } from 'lucide-react';
 import {
-  QueueState,
   ServiceCentreId,
   calculateWaitMinutes,
   formatWaitTime,
-  getStudentTicketStatus,
 } from '../lib/queue';
+import {
+  FirestoreCentreDoc,
+  FirestoreTicketDoc,
+} from '../lib/firestoreQueue';
 import { getCentreIcon } from '../lib/centreIcons';
 
 interface StudentDashboardProps {
-  state: QueueState;
+  centres: FirestoreCentreDoc[];
+  centresLoading: boolean;
+  myTickets: FirestoreTicketDoc[];
+  user: User | null;
+  authLoading: boolean;
   studentName: string;
+  busyCentreId: string | null;
+  actionError: string | null;
+  lastServedBanner: {
+    centreId: ServiceCentreId;
+    ticketNumber: string;
+    centreName: string;
+  } | null;
+  onSignIn: () => Promise<void>;
+  onSignOut: () => Promise<void>;
   onStudentNameChange: (name: string) => void;
-  onJoinQueue: (centreId: ServiceCentreId) => void;
-  onCancelTicket: (centreId: ServiceCentreId, ticketId: string) => void;
+  onJoinQueue: (centreId: ServiceCentreId) => Promise<void>;
+  onCancelTicket: (centreId: ServiceCentreId, ticketId: string) => Promise<void>;
   onDismissBanner: () => void;
+  onGoToStaff: () => void;
+}
+
+interface ComputedTicketStatus {
+  ticket: FirestoreTicketDoc;
+  centre: FirestoreCentreDoc;
+  status: 'called' | 'waiting';
+  queuePosition: number;
+  peopleAhead: number;
+  estimatedWaitMinutes: number;
 }
 
 export function StudentDashboard({
-  state,
+  centres,
+  centresLoading,
+  myTickets,
+  user,
+  authLoading,
   studentName,
+  busyCentreId,
+  actionError,
+  lastServedBanner,
+  onSignIn,
+  onSignOut,
   onStudentNameChange,
   onJoinQueue,
   onCancelTicket,
   onDismissBanner,
+  onGoToStaff,
 }: StudentDashboardProps) {
-  const activeStatuses = state.centresConfig
-    .map((centre) => getStudentTicketStatus(state, centre.id))
-    .filter((item): item is NonNullable<typeof item> => item !== null);
+  const activeTicketsByCentre = new Map<string, FirestoreTicketDoc>();
+  for (const ticket of myTickets) {
+    if (ticket.status === 'waiting' || ticket.status === 'called') {
+      activeTicketsByCentre.set(ticket.centreId, ticket);
+    }
+  }
+
+  const activeStatuses: ComputedTicketStatus[] = [];
+  for (const centre of centres) {
+    const ticket = activeTicketsByCentre.get(centre.id);
+    if (!ticket) continue;
+
+    if (centre.nowServing?.ticketId === ticket.id || ticket.status === 'called') {
+      activeStatuses.push({
+        ticket,
+        centre,
+        status: 'called',
+        queuePosition: 0,
+        peopleAhead: 0,
+        estimatedWaitMinutes: 0,
+      });
+      continue;
+    }
+
+    const index = centre.waitingOrder.findIndex((slot) => slot.ticketId === ticket.id);
+    if (index !== -1) {
+      activeStatuses.push({
+        ticket,
+        centre,
+        status: 'waiting',
+        queuePosition: index + 1,
+        peopleAhead: index,
+        estimatedWaitMinutes: calculateWaitMinutes(index, centre.avgServiceTimeMinutes),
+      });
+    }
+  }
+
+  const getCentreTicketStatus = (centreId: string): ComputedTicketStatus | null =>
+    activeStatuses.find((s) => s.centre.id === centreId) ?? null;
 
   return (
     <div className="space-y-8">
+      {/* Student Account Bar */}
+      <div className="bg-white rounded-xl border border-zinc-200 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        {authLoading ? (
+          <div className="text-xs text-zinc-500">Checking sign-in status...</div>
+        ) : user ? (
+          <>
+            <div className="text-xs sm:text-sm text-zinc-700">
+              Signed in as{' '}
+              <span className="font-semibold text-[#1E1035]">
+                {user.displayName || user.email}
+              </span>
+              {user.email && (
+                <span className="text-zinc-500"> · {user.email}</span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => void onSignOut()}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-600 hover:text-[#1E1035] px-3 py-1.5 bg-zinc-100 hover:bg-zinc-200 rounded-lg transition-colors whitespace-nowrap self-start sm:self-auto cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <div className="text-xs sm:text-sm text-zinc-600">
+              Sign in with Google to claim a ticket and track your live queue position across devices.
+            </div>
+            <button
+              type="button"
+              onClick={() => void onSignIn()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[38px] text-xs font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] rounded-lg transition-colors whitespace-nowrap self-start sm:self-auto cursor-pointer"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Sign in with Google</span>
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* Action Error Alert */}
+      {actionError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 bg-red-50 border border-red-200 rounded-xl px-5 py-4 text-sm text-red-800"
+        >
+          <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+          <span>{actionError}</span>
+        </div>
+      )}
+
       {/* Served Confirmation Banner */}
-      {state.lastServedBanner && (
+      {lastServedBanner && (
         <div
           role="status"
           className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white border border-violet-200 rounded-xl px-6 py-4 shadow-sm"
@@ -50,9 +177,9 @@ export function StudentDashboard({
             <p className="text-sm text-zinc-700">
               Ticket{' '}
               <span className="font-mono font-semibold text-[#1E1035]">
-                {state.lastServedBanner.ticketNumber}
+                {lastServedBanner.ticketNumber}
               </span>{' '}
-              at <span className="font-semibold text-[#1E1035]">{state.lastServedBanner.centreName}</span>{' '}
+              at <span className="font-semibold text-[#1E1035]">{lastServedBanner.centreName}</span>{' '}
               has been marked as served. Thank you for using QueueLess.
             </p>
           </div>
@@ -86,6 +213,7 @@ export function StudentDashboard({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {activeStatuses.map((statusItem) => {
               const isCalled = statusItem.status === 'called';
+              const isBusy = busyCentreId === statusItem.centre.id;
               return (
                 <div
                   key={statusItem.ticket.id}
@@ -151,13 +279,14 @@ export function StudentDashboard({
                     </span>
                     <button
                       type="button"
+                      disabled={isBusy}
                       onClick={() =>
-                        onCancelTicket(statusItem.centre.id, statusItem.ticket.id)
+                        void onCancelTicket(statusItem.centre.id, statusItem.ticket.id)
                       }
-                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-white/10 hover:bg-red-600 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[44px] text-xs font-semibold text-white bg-white/10 hover:bg-red-600 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
                     >
                       <X className="w-3.5 h-3.5" />
-                      <span>Cancel Ticket</span>
+                      <span>{isBusy ? 'Cancelling...' : 'Cancel Ticket'}</span>
                     </button>
                   </div>
                 </div>
@@ -184,142 +313,180 @@ export function StudentDashboard({
               htmlFor="student-name-input"
               className="block text-xs font-medium text-zinc-600 mb-1.5"
             >
-              Student Name (optional for demo)
+              Display Name on Ticket (optional)
             </label>
             <input
               id="student-name-input"
               type="text"
               value={studentName}
               onChange={(e) => onStudentNameChange(e.target.value)}
-              placeholder="Demo Student"
+              placeholder={user?.displayName || 'FUTMINNA Student'}
               maxLength={40}
               className="w-full px-3.5 py-2.5 min-h-[42px] text-sm bg-white border border-zinc-200 rounded-lg text-[#1E1035] placeholder:text-zinc-400 focus:outline-none focus:border-[#6D28D9] focus:ring-2 focus:ring-[#6D28D9]/15 transition-colors"
             />
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {state.centresConfig.map((centre) => {
-            const Icon = getCentreIcon(centre.iconKey);
-            const record = state.centres[centre.id];
-            if (!record) return null;
-            const peopleWaiting = record.waiting.length;
-            const estWaitForNewJoiner = calculateWaitMinutes(
-              peopleWaiting,
-              centre.avgServiceTimeMinutes
-            );
-            const myTicketStatus = getStudentTicketStatus(state, centre.id);
+        {centresLoading ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" aria-busy="true">
+            {[1, 2, 3].map((idx) => (
+              <div
+                key={idx}
+                className="bg-white rounded-xl border border-zinc-200/90 p-6 h-72 animate-pulse"
+              />
+            ))}
+          </div>
+        ) : centres.length === 0 ? (
+          <div className="bg-white rounded-xl border border-zinc-200 p-10 text-center space-y-3">
+            <h3 className="text-base font-bold text-[#1E1035]">
+              Campus queues are awaiting staff initialization
+            </h3>
+            <p className="text-sm text-zinc-600 max-w-md mx-auto">
+              An authorized FUTMINNA staff member needs to sign in once on the Staff Dashboard to
+              publish the Main Cafeteria, School Clinic, and ICT Centre queues.
+            </p>
+            <button
+              type="button"
+              onClick={onGoToStaff}
+              className="inline-flex items-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] rounded-lg transition-colors cursor-pointer"
+            >
+              <span>Go to Staff Console</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {centres.map((centre) => {
+              const Icon = getCentreIcon(centre.iconKey);
+              const peopleWaiting = centre.waitingOrder.length;
+              const estWaitForNewJoiner = calculateWaitMinutes(
+                peopleWaiting,
+                centre.avgServiceTimeMinutes
+              );
+              const myTicketStatus = getCentreTicketStatus(centre.id);
+              const isBusy = busyCentreId === centre.id;
 
-            return (
-              <article
-                key={centre.id}
-                className="bg-white rounded-xl border border-zinc-200/90 shadow-sm p-6 flex flex-col justify-between gap-6 transition-shadow hover:shadow-md"
-              >
-                <div className="space-y-4">
-                  {/* Card Header */}
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="flex items-center gap-3.5">
-                      <div className="w-11 h-11 rounded-lg bg-[#1E1035] text-white flex items-center justify-center shrink-0">
-                        <Icon className="w-5 h-5" />
+              return (
+                <article
+                  key={centre.id}
+                  className="bg-white rounded-xl border border-zinc-200/90 shadow-sm p-6 flex flex-col justify-between gap-6 transition-shadow hover:shadow-md"
+                >
+                  <div className="space-y-4">
+                    {/* Card Header */}
+                    <div className="flex items-start justify-between gap-4">
+                      <div className="flex items-center gap-3.5">
+                        <div className="w-11 h-11 rounded-lg bg-[#1E1035] text-white flex items-center justify-center shrink-0">
+                          <Icon className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <h3 className="text-base font-bold text-[#1E1035] leading-snug">
+                            {centre.name}
+                          </h3>
+                          <p className="text-xs text-zinc-500 mt-0.5">{centre.location}</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    <p className="text-sm text-zinc-600 leading-relaxed">{centre.description}</p>
+
+                    {/* Clean unboxed metadata */}
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
+                      <span>Open {centre.hours}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{centre.avgServiceTimeMinutes} min avg service</span>
+                      {centre.nowServing && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono font-medium text-[#1E1035]">
+                            Serving {centre.nowServing.ticketNumber}
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    {/* Queue Metrics */}
+                    <div className="grid grid-cols-2 gap-4 pt-4 border-t border-zinc-100">
+                      <div>
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-500">
+                          <Users className="w-3.5 h-3.5 text-zinc-400" />
+                          <span>People Waiting</span>
+                        </div>
+                        <div className="mt-1 font-mono text-2xl font-bold text-[#1E1035] tabular-nums">
+                          {peopleWaiting}
+                        </div>
                       </div>
                       <div>
-                        <h3 className="text-base font-bold text-[#1E1035] leading-snug">
-                          {centre.name}
-                        </h3>
-                        <p className="text-xs text-zinc-500 mt-0.5">{centre.location}</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <p className="text-sm text-zinc-600 leading-relaxed">{centre.description}</p>
-
-                  {/* Clean unboxed metadata */}
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
-                    <span>Open {centre.hours}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{centre.avgServiceTimeMinutes} min avg service</span>
-                    {record.nowServing && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono font-medium text-[#1E1035]">
-                          Serving {record.nowServing.ticketNumber}
-                        </span>
-                      </>
-                    )}
-                  </div>
-
-                  {/* Queue Metrics */}
-                  <div className="grid grid-cols-2 gap-4 pt-4 border-t border-zinc-100">
-                    <div>
-                      <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-500">
-                        <Users className="w-3.5 h-3.5 text-zinc-400" />
-                        <span>People Waiting</span>
-                      </div>
-                      <div className="mt-1 font-mono text-2xl font-bold text-[#1E1035] tabular-nums">
-                        {peopleWaiting}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-500">
-                        <Clock className="w-3.5 h-3.5 text-zinc-400" />
-                        <span>Est. Wait Time</span>
-                      </div>
-                      <div className="mt-1 font-mono text-2xl font-bold text-[#6D28D9] tabular-nums">
-                        {formatWaitTime(estWaitForNewJoiner)}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Action Footer or Active Ticket Details */}
-                <div className="pt-4 border-t border-zinc-100">
-                  {myTicketStatus ? (
-                    <div className="space-y-4">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <div className="text-xs text-zinc-500">Your Ticket</div>
-                          <div className="font-mono text-lg font-bold text-[#1E1035] tabular-nums">
-                            {myTicketStatus.ticket.ticketNumber}
-                          </div>
+                        <div className="flex items-center gap-1.5 text-xs font-medium text-zinc-500">
+                          <Clock className="w-3.5 h-3.5 text-zinc-400" />
+                          <span>Est. Wait Time</span>
                         </div>
-                        <div className="text-right">
-                          <div className="text-xs text-zinc-500">
-                            {myTicketStatus.status === 'called' ? 'Status' : 'Position / Ahead'}
-                          </div>
-                          <div className="font-mono text-sm font-semibold text-[#6D28D9] tabular-nums">
-                            {myTicketStatus.status === 'called'
-                              ? 'Now Serving'
-                              : `#${myTicketStatus.queuePosition} · ${myTicketStatus.peopleAhead} ahead · ${formatWaitTime(
-                                  myTicketStatus.estimatedWaitMinutes
-                                )}`}
-                          </div>
+                        <div className="mt-1 font-mono text-2xl font-bold text-[#6D28D9] tabular-nums">
+                          {formatWaitTime(estWaitForNewJoiner)}
                         </div>
                       </div>
+                    </div>
+                  </div>
 
+                  {/* Action Footer or Active Ticket Details */}
+                  <div className="pt-4 border-t border-zinc-100">
+                    {myTicketStatus ? (
+                      <div className="space-y-4">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="text-xs text-zinc-500">Your Ticket</div>
+                            <div className="font-mono text-lg font-bold text-[#1E1035] tabular-nums">
+                              {myTicketStatus.ticket.ticketNumber}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-xs text-zinc-500">
+                              {myTicketStatus.status === 'called' ? 'Status' : 'Position / Ahead'}
+                            </div>
+                            <div className="font-mono text-sm font-semibold text-[#6D28D9] tabular-nums">
+                              {myTicketStatus.status === 'called'
+                                ? 'Now Serving'
+                                : `#${myTicketStatus.queuePosition} · ${myTicketStatus.peopleAhead} ahead · ${formatWaitTime(
+                                    myTicketStatus.estimatedWaitMinutes
+                                  )}`}
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() =>
+                            void onCancelTicket(centre.id, myTicketStatus.ticket.id)
+                          }
+                          className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-red-700 bg-red-50 hover:bg-red-100 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+                        >
+                          <X className="w-4 h-4" />
+                          <span>{isBusy ? 'Cancelling...' : 'Cancel Ticket'}</span>
+                        </button>
+                      </div>
+                    ) : (
                       <button
                         type="button"
-                        onClick={() => onCancelTicket(centre.id, myTicketStatus.ticket.id)}
-                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-red-700 bg-red-50 hover:bg-red-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600"
+                        disabled={isBusy}
+                        onClick={() => void onJoinQueue(centre.id)}
+                        className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] disabled:opacity-50 rounded-lg shadow-xs transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9]"
                       >
-                        <X className="w-4 h-4" />
-                        <span>Cancel Ticket</span>
+                        <span>
+                          {isBusy
+                            ? 'Joining...'
+                            : user
+                              ? 'Join Queue'
+                              : 'Sign in & Join Queue'}
+                        </span>
+                        <ArrowRight className="w-4 h-4" />
                       </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onJoinQueue(centre.id)}
-                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] rounded-lg shadow-xs transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9]"
-                    >
-                      <span>Join Queue</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </article>
-            );
-          })}
-        </div>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
     </div>
   );

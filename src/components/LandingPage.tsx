@@ -1,13 +1,15 @@
 import { ArrowRight, Clock, Users } from 'lucide-react';
 import {
-  QueueState,
+  DEFAULT_SERVICE_CENTRES,
   calculateWaitMinutes,
   formatWaitTime,
 } from '../lib/queue';
+import { FirestoreCentreDoc } from '../lib/firestoreQueue';
 import { getCentreIcon } from '../lib/centreIcons';
 
 interface LandingPageProps {
-  state: QueueState;
+  centres: FirestoreCentreDoc[];
+  centresLoading: boolean;
   onEnterStudent: () => void;
   onEnterStaff: () => void;
 }
@@ -23,7 +25,7 @@ const WORKFLOW_STEPS = [
     number: '02',
     title: 'Claim a sequential ticket',
     description:
-      'Join the line remotely with a single click. Receive a unique ticket number and track your exact position and people ahead in real time.',
+      'Sign in once and join the line remotely with a single click. Receive a unique ticket number and track your exact position in real time.',
   },
   {
     number: '03',
@@ -34,12 +36,26 @@ const WORKFLOW_STEPS = [
 ];
 
 export function LandingPage({
-  state,
+  centres,
+  centresLoading,
   onEnterStudent,
   onEnterStaff,
 }: LandingPageProps) {
-  const totalWaiting = Object.values(state.centres).reduce(
-    (sum, record) => sum + record.waiting.length,
+  const displayCentres =
+    centres.length > 0
+      ? centres
+      : DEFAULT_SERVICE_CENTRES.map((c) => ({
+          ...c,
+          waitingOrder: [],
+          nowServing: null,
+          nextSequence: 101,
+          servedCount: 0,
+          lastActionType: 'init' as const,
+          lastActionTicketId: '',
+        }));
+
+  const totalWaiting = displayCentres.reduce(
+    (sum, item) => sum + item.waitingOrder.length,
     0
   );
 
@@ -102,48 +118,58 @@ export function LandingPage({
                     </p>
                   </div>
                   <span className="font-mono text-xs font-semibold text-[#6D28D9] tabular-nums whitespace-nowrap">
-                    {totalWaiting} waiting
+                    {centresLoading ? 'Syncing...' : `${totalWaiting} waiting`}
                   </span>
                 </div>
 
-                <div className="divide-y divide-zinc-100">
-                  {state.centresConfig.map((centre) => {
-                    const Icon = getCentreIcon(centre.iconKey);
-                    const record = state.centres[centre.id];
-                    const count = record?.waiting.length ?? 0;
-                    const estWait = calculateWaitMinutes(count, centre.avgServiceTimeMinutes);
-
-                    return (
+                {centresLoading ? (
+                  <div className="space-y-3 py-1" aria-busy="true">
+                    {[1, 2, 3].map((idx) => (
                       <div
-                        key={centre.id}
-                        className="py-3.5 first:pt-0 last:pb-0 flex items-center justify-between gap-4"
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-9 h-9 rounded-lg bg-zinc-100 text-[#1E1035] flex items-center justify-center shrink-0">
-                            <Icon className="w-4 h-4" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-sm font-semibold text-[#1E1035] truncate">
-                              {centre.name}
-                            </div>
-                            <div className="text-xs text-zinc-500 truncate">
-                              {centre.location}
-                            </div>
-                          </div>
-                        </div>
+                        key={idx}
+                        className="h-12 rounded-lg bg-zinc-100 animate-pulse"
+                      />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="divide-y divide-zinc-100">
+                    {displayCentres.map((centre) => {
+                      const Icon = getCentreIcon(centre.iconKey);
+                      const count = centre.waitingOrder.length;
+                      const estWait = calculateWaitMinutes(count, centre.avgServiceTimeMinutes);
 
-                        <div className="text-right shrink-0">
-                          <div className="font-mono text-sm font-bold text-[#1E1035] tabular-nums">
-                            {count} in line
+                      return (
+                        <div
+                          key={centre.id}
+                          className="py-3.5 first:pt-0 last:pb-0 flex items-center justify-between gap-4"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-9 h-9 rounded-lg bg-zinc-100 text-[#1E1035] flex items-center justify-center shrink-0">
+                              <Icon className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-sm font-semibold text-[#1E1035] truncate">
+                                {centre.name}
+                              </div>
+                              <div className="text-xs text-zinc-500 truncate">
+                                {centre.location}
+                              </div>
+                            </div>
                           </div>
-                          <div className="font-mono text-xs text-[#6D28D9] tabular-nums">
-                            {formatWaitTime(estWait)} wait
+
+                          <div className="text-right shrink-0">
+                            <div className="font-mono text-sm font-bold text-[#1E1035] tabular-nums">
+                              {count} in line
+                            </div>
+                            <div className="font-mono text-xs text-[#6D28D9] tabular-nums">
+                              {formatWaitTime(estWait)} wait
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                )}
 
                 <div className="pt-4 border-t border-zinc-100">
                   <button
@@ -175,8 +201,8 @@ export function LandingPage({
             Built for busy campus days
           </h2>
           <p className="text-sm sm:text-base text-zinc-600">
-            No sign-ups or complicated setup. Pick a FUTMINNA service centre, take a ticket, and
-            spend your break studying or resting instead of queuing.
+            Pick a FUTMINNA service centre, take a ticket from your phone, and spend your break
+            studying or resting instead of queuing.
           </p>
         </div>
 
@@ -225,10 +251,9 @@ export function LandingPage({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {state.centresConfig.map((centre) => {
+          {displayCentres.map((centre) => {
             const Icon = getCentreIcon(centre.iconKey);
-            const record = state.centres[centre.id];
-            const waiting = record?.waiting.length ?? 0;
+            const waiting = centre.waitingOrder.length;
             const estWait = calculateWaitMinutes(waiting, centre.avgServiceTimeMinutes);
 
             return (
@@ -273,7 +298,7 @@ export function LandingPage({
               Ready to skip the line at FUTMINNA?
             </h2>
             <p className="text-sm text-zinc-600">
-              Open the Student Dashboard to get your ticket, or switch to the Staff Console to
+              Open the Student Dashboard to get your ticket, or sign in to the Staff Console to
               manage queues and add new campus locations.
             </p>
           </div>

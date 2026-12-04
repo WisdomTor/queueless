@@ -1,0 +1,282 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared primitive helpers
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 2 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidEmailId(emailId) {
+      return emailId is string && emailId.size() >= 5 && emailId.size() <= 120 && emailId.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    function isAdmin() {
+      return isSignedIn() && isEmailVerified() && request.auth.token.email == 'torwisdom006@gmail.com';
+    }
+
+    function isStaff() {
+      return isAdmin() || (
+        isSignedIn() &&
+        isEmailVerified() &&
+        request.auth.token.email is string &&
+        exists(/databases/$(database)/documents/staff_members/$(request.auth.token.email))
+      );
+    }
+
+    // Entity validation helpers
+    function isValidQueueSlot(slot) {
+      return slot is map &&
+        slot.keys().hasAll(['ticketId', 'ticketNumber']) &&
+        slot.keys().hasOnly(['ticketId', 'ticketNumber']) &&
+        isValidId(slot.ticketId) &&
+        slot.ticketNumber is string &&
+        slot.ticketNumber.size() >= 3 &&
+        slot.ticketNumber.size() <= 20;
+    }
+
+    function isValidCentre(data, centreId) {
+      return data.keys().hasAll([
+          'id', 'name', 'ticketPrefix', 'avgServiceTimeMinutes',
+          'location', 'hours', 'description', 'iconKey',
+          'waitingOrder', 'nowServing', 'nextSequence', 'servedCount',
+          'lastActionType', 'lastActionTicketId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'ticketPrefix', 'avgServiceTimeMinutes',
+          'location', 'hours', 'description', 'iconKey',
+          'waitingOrder', 'nowServing', 'nextSequence', 'servedCount',
+          'lastActionType', 'lastActionTicketId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == centreId &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+        data.ticketPrefix is string && data.ticketPrefix.size() >= 2 && data.ticketPrefix.size() <= 5 && data.ticketPrefix.matches('^[A-Z0-9]+$') &&
+        data.avgServiceTimeMinutes is int && data.avgServiceTimeMinutes >= 1 && data.avgServiceTimeMinutes <= 120 &&
+        data.location is string && data.location.size() >= 2 && data.location.size() <= 80 &&
+        data.hours is string && data.hours.size() >= 1 && data.hours.size() <= 40 &&
+        data.description is string && data.description.size() >= 1 && data.description.size() <= 160 &&
+        data.iconKey in ['utensils', 'stethoscope', 'laptop', 'book', 'building', 'briefcase', 'credit-card', 'help-circle'] &&
+        data.waitingOrder is list &&
+        data.waitingOrder.size() <= 100 &&
+        (data.waitingOrder.size() == 0 || (
+          isValidQueueSlot(data.waitingOrder[0]) &&
+          isValidQueueSlot(data.waitingOrder[data.waitingOrder.size() - 1])
+        )) &&
+        (data.nowServing == null || isValidQueueSlot(data.nowServing)) &&
+        data.nextSequence is int && data.nextSequence >= 101 &&
+        data.servedCount is int && data.servedCount >= 0 &&
+        data.lastActionType in ['init', 'join', 'cancel', 'call_next', 'serve'] &&
+        data.lastActionTicketId is string && data.lastActionTicketId.size() <= 128 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTicket(data, ticketId) {
+      return data.keys().hasAll([
+          'id', 'ticketNumber', 'centreId', 'ownerUid',
+          'studentName', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ticketNumber', 'centreId', 'ownerUid',
+          'studentName', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == ticketId &&
+        data.ticketNumber is string && data.ticketNumber.size() >= 4 && data.ticketNumber.size() <= 20 &&
+        isValidId(data.centreId) &&
+        data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 60 &&
+        data.status in ['waiting', 'called', 'served', 'cancelled'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStaffMember(data, staffEmail) {
+      return data.keys().hasAll(['email', 'displayName', 'addedByUid', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'displayName', 'addedByUid', 'createdAt']) &&
+        data.email is string &&
+        data.email == staffEmail &&
+        data.email.size() >= 5 &&
+        data.email.size() <= 120 &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 80 &&
+        data.addedByUid == request.auth.uid &&
+        data.createdAt is timestamp;
+    }
+
+    // Connection check document
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Public non-PII service centres & FIFO waiting order
+    match /centres/{centreId} {
+      allow get: if isValidId(centreId);
+      allow list: if true;
+
+      allow create: if isValidId(centreId) &&
+        isValidCentre(incoming(), centreId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isStaff();
+
+      allow update: if isValidId(centreId) &&
+        isSignedIn() &&
+        isEmailVerified() &&
+        isValidCentre(incoming(), centreId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Tier 1: Staff queue operations (call next, mark served, edit/reset)
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'waitingOrder', 'nowServing', 'nextSequence', 'servedCount',
+              'lastActionType', 'lastActionTicketId', 'updatedAt'
+            ]) &&
+            incoming().lastActionType in ['init', 'call_next', 'serve'] &&
+            isStaff()
+          ) ||
+          // Tier 2a: Student joins queue atomically without altering existing waitingOrder slots
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'waitingOrder', 'nextSequence', 'lastActionType', 'lastActionTicketId', 'updatedAt'
+            ]) &&
+            incoming().lastActionType == 'join' &&
+            incoming().nextSequence == existing().nextSequence + 1 &&
+            incoming().waitingOrder.size() == existing().waitingOrder.size() + 1 &&
+            incoming().waitingOrder.hasAll(existing().waitingOrder) &&
+            incoming().waitingOrder[existing().waitingOrder.size()].ticketId == incoming().lastActionTicketId &&
+            existsAfter(/databases/$(database)/documents/tickets/$(incoming().lastActionTicketId)) &&
+            getAfter(/databases/$(database)/documents/tickets/$(incoming().lastActionTicketId)).data.ownerUid == request.auth.uid &&
+            getAfter(/databases/$(database)/documents/tickets/$(incoming().lastActionTicketId)).data.centreId == centreId &&
+            getAfter(/databases/$(database)/documents/tickets/$(incoming().lastActionTicketId)).data.status == 'waiting'
+          ) ||
+          // Tier 2b: Student cancels their own waiting or called ticket atomically
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'waitingOrder', 'nowServing', 'lastActionType', 'lastActionTicketId', 'updatedAt'
+            ]) &&
+            incoming().lastActionType == 'cancel' &&
+            exists(/databases/$(database)/documents/tickets/$(incoming().lastActionTicketId)) &&
+            get(/databases/$(database)/documents/tickets/$(incoming().lastActionTicketId)).data.ownerUid == request.auth.uid &&
+            get(/databases/$(database)/documents/tickets/$(incoming().lastActionTicketId)).data.centreId == centreId &&
+            getAfter(/databases/$(database)/documents/tickets/$(incoming().lastActionTicketId)).data.status == 'cancelled' &&
+            (
+              (
+                get(/databases/$(database)/documents/tickets/$(incoming().lastActionTicketId)).data.status == 'waiting' &&
+                existing().waitingOrder.hasAll(incoming().waitingOrder) &&
+                incoming().waitingOrder.size() == existing().waitingOrder.size() - 1 &&
+                !({
+                  'ticketId': incoming().lastActionTicketId,
+                  'ticketNumber': get(/databases/$(database)/documents/tickets/$(incoming().lastActionTicketId)).data.ticketNumber
+                } in incoming().waitingOrder)
+              ) ||
+              (
+                get(/databases/$(database)/documents/tickets/$(incoming().lastActionTicketId)).data.status == 'called' &&
+                existing().nowServing != null &&
+                existing().nowServing.ticketId == incoming().lastActionTicketId &&
+                incoming().nowServing == null &&
+                incoming().waitingOrder == existing().waitingOrder
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidId(centreId) && isAdmin();
+    }
+
+    // Student queue tickets (strict PII isolation & ownership)
+    match /tickets/{ticketId} {
+      allow get: if isValidId(ticketId) &&
+        isSignedIn() &&
+        isEmailVerified() &&
+        (existing().ownerUid == request.auth.uid || isStaff());
+
+      allow list: if isSignedIn() &&
+        isEmailVerified() &&
+        existing().ownerUid == request.auth.uid;
+
+      allow create: if isValidId(ticketId) &&
+        isSignedIn() &&
+        isEmailVerified() &&
+        isValidTicket(incoming(), ticketId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().status == 'waiting' &&
+        (
+          (
+            incoming().ownerUid == request.auth.uid &&
+            exists(/databases/$(database)/documents/centres/$(incoming().centreId))
+          ) ||
+          isStaff()
+        );
+
+      allow update: if isValidId(ticketId) &&
+        isSignedIn() &&
+        isEmailVerified() &&
+        isValidTicket(incoming(), ticketId) &&
+        incoming().id == existing().id &&
+        incoming().ticketNumber == existing().ticketNumber &&
+        incoming().centreId == existing().centreId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().studentName == existing().studentName &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        existing().status in ['waiting', 'called'] &&
+        (
+          // Staff can advance waiting -> called -> served
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+            (
+              (existing().status == 'waiting' && incoming().status in ['called', 'served']) ||
+              (existing().status == 'called' && incoming().status == 'served')
+            ) &&
+            isStaff()
+          ) ||
+          // Owning student can cancel their own waiting/called ticket
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+            existing().ownerUid == request.auth.uid &&
+            incoming().status == 'cancelled'
+          )
+        );
+
+      allow delete: if isValidId(ticketId) && isAdmin();
+    }
+
+    // Authorized FUTMINNA staff allowlist (Admin-only management)
+    match /staff_members/{staffEmail} {
+      allow get: if isValidEmailId(staffEmail) && (
+        isAdmin() ||
+        (isSignedIn() && isEmailVerified() && request.auth.token.email == staffEmail)
+      );
+      allow list: if isSignedIn() && isEmailVerified() && request.auth.token.email == 'torwisdom006@gmail.com';
+      allow create: if isValidEmailId(staffEmail) &&
+        isAdmin() &&
+        isValidStaffMember(incoming(), staffEmail) &&
+        incoming().createdAt == request.time;
+      allow delete: if isValidEmailId(staffEmail) && isAdmin();
+    }
+  }
+}

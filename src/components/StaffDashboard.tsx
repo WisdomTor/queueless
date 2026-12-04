@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { User } from 'firebase/auth';
 import {
   UserCheck,
   BellRing,
@@ -9,39 +10,77 @@ import {
   Plus,
   ArrowLeft,
   AlertCircle,
+  Lock,
+  LogIn,
+  LogOut,
+  ShieldAlert,
+  UserPlus,
+  Trash2,
+  RotateCcw,
 } from 'lucide-react';
 import {
   CentreIconKey,
   NewServiceCentreInput,
-  QueueState,
   ServiceCentreId,
   calculateWaitMinutes,
   formatTimeShort,
   formatWaitTime,
-  getCentreConfig,
   suggestTicketPrefix,
 } from '../lib/queue';
+import {
+  FirestoreCentreDoc,
+  FirestoreTicketDoc,
+  StaffMemberDoc,
+  addStaffMember,
+  fetchTicketDetailsMap,
+  removeStaffMember,
+  subscribeToStaffMembers,
+  timestampToIso,
+} from '../lib/firestoreQueue';
 import { CENTRE_ICON_OPTIONS, getCentreIcon } from '../lib/centreIcons';
 
 interface StaffDashboardProps {
-  state: QueueState;
-  onCallNext: (centreId: ServiceCentreId) => void;
-  onMarkAsServed: (centreId: ServiceCentreId) => void;
-  onAddLocation: (input: NewServiceCentreInput) => { newCentreId?: ServiceCentreId; error?: string };
+  centres: FirestoreCentreDoc[];
+  centresLoading: boolean;
+  user: User | null;
+  authLoading: boolean;
+  isStaff: boolean;
+  isAdmin: boolean;
+  staffCheckLoading: boolean;
+  busyAction: boolean;
+  onSignIn: () => Promise<void>;
+  onSignOut: () => Promise<void>;
+  onBackToStudent: () => void;
+  onCallNext: (centreId: ServiceCentreId) => Promise<void>;
+  onMarkAsServed: (centreId: ServiceCentreId) => Promise<void>;
+  onAddLocation: (
+    input: NewServiceCentreInput
+  ) => Promise<{ newCentreId?: ServiceCentreId; error?: string }>;
+  onSeedDemo: () => Promise<void>;
 }
 
-type StaffSubView = 'queues' | 'add-location';
+type StaffSubView = 'queues' | 'add-location' | 'staff-access';
 
 export function StaffDashboard({
-  state,
+  centres,
+  centresLoading,
+  user,
+  authLoading,
+  isStaff,
+  isAdmin,
+  staffCheckLoading,
+  busyAction,
+  onSignIn,
+  onSignOut,
+  onBackToStudent,
   onCallNext,
   onMarkAsServed,
   onAddLocation,
+  onSeedDemo,
 }: StaffDashboardProps) {
   const [subView, setSubView] = useState<StaffSubView>('queues');
-  const [selectedCentreId, setSelectedCentreId] = useState<ServiceCentreId>(
-    state.centresConfig[0]?.id ?? 'cafeteria'
-  );
+  const [selectedCentreId, setSelectedCentreId] = useState<ServiceCentreId>('cafeteria');
+  const [ticketDetails, setTicketDetails] = useState<Record<string, FirestoreTicketDoc>>({});
 
   // Add Location form state (staff-only)
   const [name, setName] = useState('');
@@ -53,13 +92,129 @@ export function StaffDashboard({
   const [description, setDescription] = useState('');
   const [iconKey, setIconKey] = useState<CentreIconKey>('building');
   const [formError, setFormError] = useState<string | null>(null);
+  const [submittingLocation, setSubmittingLocation] = useState(false);
 
-  const activeCentreId = state.centres[selectedCentreId]
-    ? selectedCentreId
-    : state.centresConfig[0]?.id ?? '';
+  // Admin-only Staff Access management
+  const [staffMembers, setStaffMembers] = useState<StaffMemberDoc[]>([]);
+  const [newStaffEmail, setNewStaffEmail] = useState('');
+  const [newStaffName, setNewStaffName] = useState('');
+  const [staffFormError, setStaffFormError] = useState<string | null>(null);
 
-  const centre = getCentreConfig(state, activeCentreId);
-  const record = state.centres[activeCentreId];
+  const activeCentre =
+    centres.find((c) => c.id === selectedCentreId) ?? centres[0] ?? null;
+
+  // Fetch ticket details (studentName, createdAt) for the active centre's queue
+  useEffect(() => {
+    if (!isStaff || !activeCentre) {
+      return;
+    }
+    const ids = [
+      ...(activeCentre.nowServing ? [activeCentre.nowServing.ticketId] : []),
+      ...activeCentre.waitingOrder.map((s) => s.ticketId),
+    ];
+    if (ids.length === 0) {
+      setTicketDetails({});
+      return;
+    }
+    let cancelled = false;
+    void fetchTicketDetailsMap(ids).then((map) => {
+      if (!cancelled) {
+        setTicketDetails(map);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isStaff, activeCentre]);
+
+  // Subscribe to authorized staff list when Admin is viewing Staff Access
+  useEffect(() => {
+    if (!isAdmin) return;
+    const unsubscribe = subscribeToStaffMembers(setStaffMembers);
+    return () => unsubscribe();
+  }, [isAdmin]);
+
+  // 1. Auth / Role Loading Gate
+  if (authLoading || staffCheckLoading) {
+    return (
+      <div className="bg-white rounded-xl border border-zinc-200 p-10 text-center space-y-3 max-w-lg mx-auto my-8">
+        <div className="w-10 h-10 rounded-lg bg-zinc-100 mx-auto animate-pulse" />
+        <p className="text-sm font-medium text-zinc-600">Verifying FUTMINNA staff access...</p>
+      </div>
+    );
+  }
+
+  // 2. Unauthenticated Gate
+  if (!user) {
+    return (
+      <div className="bg-white rounded-xl border border-zinc-200 shadow-sm p-8 sm:p-10 max-w-lg mx-auto my-6 space-y-6 text-center">
+        <div className="w-12 h-12 rounded-xl bg-[#1E1035] text-white flex items-center justify-center mx-auto">
+          <Lock className="w-5 h-5" />
+        </div>
+        <div className="space-y-2">
+          <h2 className="text-xl font-bold text-[#1E1035]">Staff Sign-In Required</h2>
+          <p className="text-sm text-zinc-600 leading-relaxed">
+            The Staff Queue Console and Location Manager are restricted to authorized FUTMINNA
+            staff. Sign in with your verified staff Google account to continue.
+          </p>
+        </div>
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+          <button
+            type="button"
+            onClick={() => void onSignIn()}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] text-sm font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <LogIn className="w-4 h-4" />
+            <span>Sign in with Google</span>
+          </button>
+          <button
+            type="button"
+            onClick={onBackToStudent}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] text-sm font-semibold text-[#1E1035] bg-zinc-100 hover:bg-zinc-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <span>Back to Student Portal</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // 3. Authenticated Non-Staff Gate
+  if (!isStaff) {
+    return (
+      <div className="bg-white rounded-xl border border-zinc-200 shadow-sm p-8 sm:p-10 max-w-lg mx-auto my-6 space-y-6 text-center">
+        <div className="w-12 h-12 rounded-xl bg-red-50 text-red-700 flex items-center justify-center mx-auto">
+          <ShieldAlert className="w-5 h-5" />
+        </div>
+        <div className="space-y-2">
+          <h2 className="text-xl font-bold text-[#1E1035]">Staff Authorization Required</h2>
+          <p className="text-sm text-zinc-600 leading-relaxed">
+            You are signed in as{' '}
+            <span className="font-semibold text-[#1E1035]">{user.email}</span>, which is not on
+            the authorized FUTMINNA staff roster. Ask the system administrator to add your email
+            to grant Staff Console access.
+          </p>
+        </div>
+        <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+          <button
+            type="button"
+            onClick={onBackToStudent}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] text-sm font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <span>Go to Student Portal</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void onSignOut()}
+            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 min-h-[44px] text-sm font-semibold text-[#1E1035] bg-zinc-100 hover:bg-zinc-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const resetForm = () => {
     setName('');
@@ -87,9 +242,10 @@ export function StaffDashboard({
     if (formError) setFormError(null);
   };
 
-  const handleSubmitLocation = (e: React.FormEvent) => {
+  const handleSubmitLocation = async (e: React.FormEvent) => {
     e.preventDefault();
-    const result = onAddLocation({
+    setSubmittingLocation(true);
+    const result = await onAddLocation({
       name,
       ticketPrefix,
       avgServiceTimeMinutes: Number(avgServiceTimeMinutes),
@@ -98,6 +254,7 @@ export function StaffDashboard({
       description,
       iconKey,
     });
+    setSubmittingLocation(false);
 
     if (result.error) {
       setFormError(result.error);
@@ -111,12 +268,25 @@ export function StaffDashboard({
     setSubView('queues');
   };
 
-  const PreviewIcon = getCentreIcon(iconKey);
-  const previewName = name.trim() || 'New Service Centre';
-  const previewPrefix = ticketPrefix.trim() || 'LOC';
-  const previewAvg = Math.max(1, Math.round(Number(avgServiceTimeMinutes) || 5));
+  const handleAddStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStaffFormError(null);
+    const res = await addStaffMember(newStaffEmail, newStaffName, user);
+    if (res.error) {
+      setStaffFormError(res.error);
+      return;
+    }
+    setNewStaffEmail('');
+    setNewStaffName('');
+  };
 
+  // Staff-only Add Location Sub-view
   if (subView === 'add-location') {
+    const PreviewIcon = getCentreIcon(iconKey);
+    const previewName = name.trim() || 'New Service Centre';
+    const previewPrefix = ticketPrefix.trim() || 'LOC';
+    const previewAvg = Math.max(1, Math.round(Number(avgServiceTimeMinutes) || 5));
+
     return (
       <div className="space-y-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -142,9 +312,8 @@ export function StaffDashboard({
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Form Card */}
           <form
-            onSubmit={handleSubmitLocation}
+            onSubmit={(e) => void handleSubmitLocation(e)}
             className="lg:col-span-7 bg-white rounded-xl border border-zinc-200 shadow-sm p-6 space-y-5"
           >
             {formError && (
@@ -321,10 +490,11 @@ export function StaffDashboard({
               </button>
               <button
                 type="submit"
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] rounded-lg transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9]"
+                disabled={submittingLocation}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9]"
               >
                 <Plus className="w-4 h-4" />
-                <span>Create Location</span>
+                <span>{submittingLocation ? 'Creating...' : 'Create Location'}</span>
               </button>
             </div>
           </form>
@@ -366,10 +536,10 @@ export function StaffDashboard({
 
             <div className="bg-white rounded-xl border border-zinc-200 shadow-sm p-6 space-y-3">
               <div className="text-xs font-semibold text-zinc-500">
-                Active Locations ({state.centresConfig.length})
+                Active Locations ({centres.length})
               </div>
               <div className="divide-y divide-zinc-100">
-                {state.centresConfig.map((item) => (
+                {centres.map((item) => (
                   <div key={item.id} className="py-2.5 flex items-center justify-between gap-3 text-sm">
                     <span className="font-medium text-[#1E1035] truncate">{item.name}</span>
                     <span className="font-mono text-xs font-semibold text-zinc-500 whitespace-nowrap">
@@ -385,18 +555,162 @@ export function StaffDashboard({
     );
   }
 
-  if (!centre || !record) {
-    return null;
-  }
+  // Admin-only Staff Access Management Sub-view
+  if (subView === 'staff-access' && isAdmin) {
+    return (
+      <div className="space-y-8">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h2 className="text-xl font-bold tracking-tight text-[#1E1035]">
+              Authorized Staff Roster
+            </h2>
+            <p className="text-sm text-zinc-600">
+              Add FUTMINNA staff Google accounts allowed to access the Staff Console and manage queues.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSubView('queues')}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] text-sm font-semibold text-[#1E1035] bg-white border border-zinc-200 hover:bg-zinc-50 rounded-lg transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Queues</span>
+          </button>
+        </div>
 
-  const ActiveIcon = getCentreIcon(centre.iconKey);
-  const waitingList = record.waiting;
-  const nowServing = record.nowServing;
-  const canCallNext = waitingList.length > 0;
-  const canMarkServed = nowServing !== null || waitingList.length > 0;
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={(e) => void handleAddStaff(e)}
+            className="lg:col-span-5 bg-white rounded-xl border border-zinc-200 shadow-sm p-6 space-y-4"
+          >
+            <h3 className="text-base font-bold text-[#1E1035]">Authorize Staff Email</h3>
+
+            {staffFormError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800"
+              >
+                <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                <span>{staffFormError}</span>
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="staff-email" className="block text-xs font-semibold text-zinc-700 mb-1.5">
+                Staff Google Email
+              </label>
+              <input
+                id="staff-email"
+                type="email"
+                required
+                value={newStaffEmail}
+                onChange={(e) => setNewStaffEmail(e.target.value)}
+                placeholder="staff.name@futminna.edu.ng"
+                className="w-full px-3.5 py-2.5 min-h-[42px] text-sm bg-white border border-zinc-200 rounded-lg text-[#1E1035] focus:outline-none focus:border-[#6D28D9] focus:ring-2 focus:ring-[#6D28D9]/15"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="staff-name" className="block text-xs font-semibold text-zinc-700 mb-1.5">
+                Staff Name / Unit
+              </label>
+              <input
+                id="staff-name"
+                type="text"
+                value={newStaffName}
+                onChange={(e) => setNewStaffName(e.target.value)}
+                placeholder="e.g., Dr. Bello (Clinic)"
+                className="w-full px-3.5 py-2.5 min-h-[42px] text-sm bg-white border border-zinc-200 rounded-lg text-[#1E1035] focus:outline-none focus:border-[#6D28D9] focus:ring-2 focus:ring-[#6D28D9]/15"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] rounded-lg transition-colors cursor-pointer"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>Grant Staff Access</span>
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 bg-white rounded-xl border border-zinc-200 shadow-sm p-6 space-y-4">
+            <h3 className="text-base font-bold text-[#1E1035]">
+              Authorized Accounts ({staffMembers.length + 1})
+            </h3>
+            <div className="divide-y divide-zinc-100">
+              <div className="py-3 flex items-center justify-between gap-4">
+                <div>
+                  <div className="text-sm font-semibold text-[#1E1035]">{user.email}</div>
+                  <div className="text-xs text-zinc-500">Primary Administrator</div>
+                </div>
+                <span className="text-xs font-semibold text-[#6D28D9]">Admin</span>
+              </div>
+
+              {staffMembers.map((member) => (
+                <div key={member.email} className="py-3 flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-[#1E1035] truncate">
+                      {member.email}
+                    </div>
+                    <div className="text-xs text-zinc-500 truncate">{member.displayName}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void removeStaffMember(member.email)}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Remove</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-8">
+      {/* Authenticated Staff Bar */}
+      <div className="bg-white rounded-xl border border-zinc-200 px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="text-xs sm:text-sm text-zinc-700">
+          Staff session:{' '}
+          <span className="font-semibold text-[#1E1035]">{user.email}</span>
+          {isAdmin && <span className="text-[#6D28D9] font-semibold"> · Admin</span>}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setSubView('staff-access')}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1E1035] px-3 py-1.5 bg-zinc-100 hover:bg-zinc-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Manage Staff</span>
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busyAction}
+            onClick={() => void onSeedDemo()}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1E1035] px-3 py-1.5 bg-zinc-100 hover:bg-zinc-200 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>{centres.length === 0 ? 'Initialize Demo Queues' : 'Reset Demo'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void onSignOut()}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-600 hover:text-[#1E1035] px-3 py-1.5 bg-zinc-100 hover:bg-zinc-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </div>
+
       {/* Centre Selector Strip */}
       <section aria-label="Select service centre queue" className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -422,263 +736,304 @@ export function StaffDashboard({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {state.centresConfig.map((item) => {
-            const Icon = getCentreIcon(item.iconKey);
-            const itemRecord = state.centres[item.id];
-            if (!itemRecord) return null;
-            const isSelected = item.id === activeCentreId;
-            const totalEstWait = calculateWaitMinutes(
-              itemRecord.waiting.length,
-              item.avgServiceTimeMinutes
-            );
+        {centresLoading ? (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4" aria-busy="true">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="h-20 bg-white rounded-xl border border-zinc-200 animate-pulse" />
+            ))}
+          </div>
+        ) : centres.length === 0 ? (
+          <div className="bg-white rounded-xl border border-zinc-200 p-10 text-center space-y-4">
+            <h3 className="text-base font-bold text-[#1E1035]">
+              No service centres in Firestore yet
+            </h3>
+            <p className="text-sm text-zinc-600 max-w-md mx-auto">
+              Initialize the default FUTMINNA service centres (Main Cafeteria, School Clinic, ICT
+              Centre) with sample student queues, or add a custom location above.
+            </p>
+            <button
+              type="button"
+              disabled={busyAction}
+              onClick={() => void onSeedDemo()}
+              className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] disabled:opacity-50 rounded-lg transition-colors cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>{busyAction ? 'Initializing...' : 'Initialize Demo Queues'}</span>
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {centres.map((item) => {
+              const Icon = getCentreIcon(item.iconKey);
+              const isSelected = activeCentre?.id === item.id;
+              const totalEstWait = calculateWaitMinutes(
+                item.waitingOrder.length,
+                item.avgServiceTimeMinutes
+              );
 
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setSelectedCentreId(item.id)}
-                className={`text-left rounded-xl p-5 border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9] ${
-                  isSelected
-                    ? 'bg-[#1E1035] text-white border-[#1E1035] shadow-sm'
-                    : 'bg-white text-[#1E1035] border-zinc-200 hover:border-zinc-300 shadow-xs'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                        isSelected ? 'bg-[#6D28D9] text-white' : 'bg-zinc-100 text-[#1E1035]'
-                      }`}
-                    >
-                      <Icon className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="font-bold text-sm truncate">{item.name}</div>
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSelectedCentreId(item.id)}
+                  className={`text-left rounded-xl p-5 border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9] ${
+                    isSelected
+                      ? 'bg-[#1E1035] text-white border-[#1E1035] shadow-sm'
+                      : 'bg-white text-[#1E1035] border-zinc-200 hover:border-zinc-300 shadow-xs'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
                       <div
-                        className={`text-xs truncate ${
-                          isSelected ? 'text-purple-200/75' : 'text-zinc-500'
+                        className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                          isSelected ? 'bg-[#6D28D9] text-white' : 'bg-zinc-100 text-[#1E1035]'
                         }`}
                       >
-                        {itemRecord.nowServing
-                          ? `Serving ${itemRecord.nowServing.ticketNumber}`
-                          : 'Counter ready'}
+                        <Icon className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="font-bold text-sm truncate">{item.name}</div>
+                        <div
+                          className={`text-xs truncate ${
+                            isSelected ? 'text-purple-200/75' : 'text-zinc-500'
+                          }`}
+                        >
+                          {item.nowServing
+                            ? `Serving ${item.nowServing.ticketNumber}`
+                            : 'Counter ready'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="text-right shrink-0">
+                      <div className="font-mono text-xl font-bold tabular-nums">
+                        {item.waitingOrder.length}
+                      </div>
+                      <div
+                        className={`text-xs tabular-nums ${
+                          isSelected ? 'text-violet-300' : 'text-zinc-500'
+                        }`}
+                      >
+                        {formatWaitTime(totalEstWait)}
                       </div>
                     </div>
                   </div>
-
-                  <div className="text-right shrink-0">
-                    <div className="font-mono text-xl font-bold tabular-nums">
-                      {itemRecord.waiting.length}
-                    </div>
-                    <div
-                      className={`text-xs tabular-nums ${
-                        isSelected ? 'text-violet-300' : 'text-zinc-500'
-                      }`}
-                    >
-                      {formatWaitTime(totalEstWait)}
-                    </div>
-                  </div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Active Centre Management Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Column: Now Serving & Primary Controls */}
-        <section
-          aria-labelledby="now-serving-heading"
-          className="lg:col-span-5 bg-white rounded-xl border border-zinc-200 shadow-sm p-6 space-y-6"
-        >
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-[#1E1035] text-white flex items-center justify-center shrink-0">
-                <ActiveIcon className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 id="now-serving-heading" className="text-base font-bold text-[#1E1035]">
-                  {centre.name}
-                </h3>
-                <p className="text-xs text-zinc-500">
-                  {centre.avgServiceTimeMinutes} min avg service · {record.servedCount} served today
-                </p>
-              </div>
-            </div>
-          </div>
+      {activeCentre && (() => {
+        const ActiveIcon = getCentreIcon(activeCentre.iconKey);
+        const waitingList = activeCentre.waitingOrder;
+        const nowServingSlot = activeCentre.nowServing;
+        const nowServingDetail = nowServingSlot ? ticketDetails[nowServingSlot.ticketId] : undefined;
+        const canCallNext = waitingList.length > 0 && !busyAction;
+        const canMarkServed = (nowServingSlot !== null || waitingList.length > 0) && !busyAction;
 
-          <div className="pt-5 border-t border-zinc-100 space-y-2">
-            <div className="flex items-center gap-2 text-xs font-medium text-zinc-500">
-              <BellRing className="w-3.5 h-3.5 text-[#6D28D9]" />
-              <span>Now Serving at Counter</span>
-            </div>
-
-            {nowServing ? (
-              <div className="pt-1 flex items-baseline justify-between gap-4">
-                <div>
-                  <div className="font-mono text-3xl font-bold text-[#1E1035] tabular-nums">
-                    {nowServing.ticketNumber}
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Left Column: Now Serving & Primary Controls */}
+            <section
+              aria-labelledby="now-serving-heading"
+              className="lg:col-span-5 bg-white rounded-xl border border-zinc-200 shadow-sm p-6 space-y-6"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-lg bg-[#1E1035] text-white flex items-center justify-center shrink-0">
+                    <ActiveIcon className="w-5 h-5" />
                   </div>
-                  <div className="text-sm font-medium text-zinc-700 mt-1">
-                    {nowServing.studentName}
-                  </div>
-                  <div className="text-xs text-zinc-500 mt-0.5 tabular-nums">
-                    Joined at {formatTimeShort(nowServing.joinedAt)}
+                  <div>
+                    <h3 id="now-serving-heading" className="text-base font-bold text-[#1E1035]">
+                      {activeCentre.name}
+                    </h3>
+                    <p className="text-xs text-zinc-500">
+                      {activeCentre.avgServiceTimeMinutes} min avg service · {activeCentre.servedCount} served today
+                    </p>
                   </div>
                 </div>
-                <span className="text-xs font-semibold text-[#6D28D9] whitespace-nowrap">
-                  At Counter
-                </span>
               </div>
-            ) : (
-              <div className="py-3">
-                <div className="font-mono text-2xl font-bold text-zinc-300 tabular-nums">
-                  ---
+
+              <div className="pt-5 border-t border-zinc-100 space-y-2">
+                <div className="flex items-center gap-2 text-xs font-medium text-zinc-500">
+                  <BellRing className="w-3.5 h-3.5 text-[#6D28D9]" />
+                  <span>Now Serving at Counter</span>
                 </div>
-                <p className="text-sm text-zinc-500 mt-1">
-                  {waitingList.length > 0
-                    ? `No ticket called yet. Click Call Next to bring ${waitingList[0].ticketNumber} to the counter.`
-                    : 'No students currently waiting in this queue.'}
-                </p>
-              </div>
-            )}
-          </div>
 
-          {/* Primary Staff Actions */}
-          <div className="pt-5 border-t border-zinc-100 grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => onCallNext(activeCentreId)}
-              disabled={!canCallNext}
-              className="inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] text-sm font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] disabled:bg-zinc-200 disabled:text-zinc-400 rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9]"
-            >
-              <UserCheck className="w-4 h-4" />
-              <span>Call Next</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onMarkAsServed(activeCentreId)}
-              disabled={!canMarkServed}
-              className="inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] text-sm font-semibold text-white bg-[#1E1035] hover:bg-[#331D59] disabled:bg-zinc-200 disabled:text-zinc-400 rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E1035]"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Mark as Served</span>
-            </button>
-          </div>
-
-          <div className="pt-4 border-t border-zinc-100 grid grid-cols-2 gap-4">
-            <div>
-              <div className="flex items-center gap-1.5 text-xs text-zinc-500">
-                <Users className="w-3.5 h-3.5 text-zinc-400" />
-                <span>Waiting in Queue</span>
-              </div>
-              <div className="mt-1 font-mono text-xl font-bold text-[#1E1035] tabular-nums">
-                {waitingList.length}
-              </div>
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5 text-xs text-zinc-500">
-                <Clock className="w-3.5 h-3.5 text-zinc-400" />
-                <span>Backlog Wait</span>
-              </div>
-              <div className="mt-1 font-mono text-xl font-bold text-[#6D28D9] tabular-nums">
-                {formatWaitTime(
-                  calculateWaitMinutes(waitingList.length, centre.avgServiceTimeMinutes)
+                {nowServingSlot ? (
+                  <div className="pt-1 flex items-baseline justify-between gap-4">
+                    <div>
+                      <div className="font-mono text-3xl font-bold text-[#1E1035] tabular-nums">
+                        {nowServingSlot.ticketNumber}
+                      </div>
+                      <div className="text-sm font-medium text-zinc-700 mt-1">
+                        {nowServingDetail?.studentName || 'Student'}
+                      </div>
+                      {nowServingDetail?.createdAt && (
+                        <div className="text-xs text-zinc-500 mt-0.5 tabular-nums">
+                          Joined at {formatTimeShort(timestampToIso(nowServingDetail.createdAt))}
+                        </div>
+                      )}
+                    </div>
+                    <span className="text-xs font-semibold text-[#6D28D9] whitespace-nowrap">
+                      At Counter
+                    </span>
+                  </div>
+                ) : (
+                  <div className="py-3">
+                    <div className="font-mono text-2xl font-bold text-zinc-300 tabular-nums">
+                      ---
+                    </div>
+                    <p className="text-sm text-zinc-500 mt-1">
+                      {waitingList.length > 0
+                        ? `No ticket called yet. Click Call Next to bring ${waitingList[0].ticketNumber} to the counter.`
+                        : 'No students currently waiting in this queue.'}
+                    </p>
+                  </div>
                 )}
               </div>
-            </div>
-          </div>
-        </section>
 
-        {/* Right Column: Active Queue Table */}
-        <section
-          aria-labelledby="active-queue-heading"
-          className="lg:col-span-7 bg-white rounded-xl border border-zinc-200 shadow-sm overflow-hidden"
-        >
-          <div className="px-6 py-5 border-b border-zinc-100 flex items-center justify-between gap-4">
-            <div>
-              <h3 id="active-queue-heading" className="text-base font-bold text-[#1E1035]">
-                Active Queue — {centre.name}
-              </h3>
-              <p className="text-xs text-zinc-500 mt-0.5">
-                First-in, first-out order · Wait times update automatically
-              </p>
-            </div>
-            <span className="font-mono text-sm font-semibold text-[#1E1035] tabular-nums whitespace-nowrap">
-              {waitingList.length} {waitingList.length === 1 ? 'person' : 'people'}
-            </span>
-          </div>
+              {/* Primary Staff Actions */}
+              <div className="pt-5 border-t border-zinc-100 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => void onCallNext(activeCentre.id)}
+                  disabled={!canCallNext}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] text-sm font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] disabled:bg-zinc-200 disabled:text-zinc-400 rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9]"
+                >
+                  <UserCheck className="w-4 h-4" />
+                  <span>Call Next</span>
+                </button>
 
-          {waitingList.length === 0 ? (
-            <div className="px-6 py-14 text-center space-y-2">
-              <Inbox className="w-8 h-8 text-zinc-300 mx-auto" />
-              <p className="text-sm font-semibold text-[#1E1035]">Queue is currently empty</p>
-              <p className="text-xs text-zinc-500 max-w-sm mx-auto">
-                Students who join the {centre.name} queue from the Student Dashboard will appear
-                here in sequential order.
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-zinc-100 text-xs font-semibold text-zinc-500 bg-zinc-50/70">
-                    <th className="py-3 pl-6 pr-3 whitespace-nowrap">Pos</th>
-                    <th className="py-3 px-3 whitespace-nowrap">Ticket</th>
-                    <th className="py-3 px-3 whitespace-nowrap">Student</th>
-                    <th className="py-3 px-3 whitespace-nowrap">Joined</th>
-                    <th className="py-3 pl-3 pr-6 text-right whitespace-nowrap">Est. Wait</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-zinc-100 text-sm">
-                  {waitingList.map((ticket, index) => {
-                    const position = index + 1;
-                    const peopleAhead = index;
-                    const estWait = calculateWaitMinutes(
-                      peopleAhead,
-                      centre.avgServiceTimeMinutes
-                    );
-                    const isMine = state.myTickets[activeCentreId] === ticket.id;
+                <button
+                  type="button"
+                  onClick={() => void onMarkAsServed(activeCentre.id)}
+                  disabled={!canMarkServed}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] text-sm font-semibold text-white bg-[#1E1035] hover:bg-[#331D59] disabled:bg-zinc-200 disabled:text-zinc-400 rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E1035]"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Mark as Served</span>
+                </button>
+              </div>
 
-                    return (
-                      <tr
-                        key={ticket.id}
-                        className={`transition-colors ${
-                          isMine ? 'bg-violet-50/70' : 'hover:bg-zinc-50/80'
-                        }`}
-                      >
-                        <td className="py-3.5 pl-6 pr-3 font-mono font-semibold text-zinc-600 tabular-nums whitespace-nowrap">
-                          #{position}
-                        </td>
-                        <td className="py-3.5 px-3 font-mono font-bold text-[#1E1035] tabular-nums whitespace-nowrap">
-                          {ticket.ticketNumber}
-                        </td>
-                        <td className="py-3.5 px-3 text-zinc-800 font-medium">
-                          <span>{ticket.studentName}</span>
-                          {isMine && (
-                            <span className="ml-2 text-xs font-semibold text-[#6D28D9]">
-                              (Your ticket)
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-3.5 px-3 font-mono text-xs text-zinc-500 tabular-nums whitespace-nowrap">
-                          {formatTimeShort(ticket.joinedAt)}
-                        </td>
-                        <td className="py-3.5 pl-3 pr-6 text-right font-mono font-semibold text-[#6D28D9] tabular-nums whitespace-nowrap">
-                          {peopleAhead === 0 ? 'Next up (0 min)' : formatWaitTime(estWait)}
-                        </td>
+              <div className="pt-4 border-t border-zinc-100 grid grid-cols-2 gap-4">
+                <div>
+                  <div className="flex items-center gap-1.5 text-xs text-zinc-500">
+                    <Users className="w-3.5 h-3.5 text-zinc-400" />
+                    <span>Waiting in Queue</span>
+                  </div>
+                  <div className="mt-1 font-mono text-xl font-bold text-[#1E1035] tabular-nums">
+                    {waitingList.length}
+                  </div>
+                </div>
+                <div>
+                  <div className="flex items-center gap-1.5 text-xs text-zinc-500">
+                    <Clock className="w-3.5 h-3.5 text-zinc-400" />
+                    <span>Backlog Wait</span>
+                  </div>
+                  <div className="mt-1 font-mono text-xl font-bold text-[#6D28D9] tabular-nums">
+                    {formatWaitTime(
+                      calculateWaitMinutes(waitingList.length, activeCentre.avgServiceTimeMinutes)
+                    )}
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Right Column: Active Queue Table */}
+            <section
+              aria-labelledby="active-queue-heading"
+              className="lg:col-span-7 bg-white rounded-xl border border-zinc-200 shadow-sm overflow-hidden"
+            >
+              <div className="px-6 py-5 border-b border-zinc-100 flex items-center justify-between gap-4">
+                <div>
+                  <h3 id="active-queue-heading" className="text-base font-bold text-[#1E1035]">
+                    Active Queue — {activeCentre.name}
+                  </h3>
+                  <p className="text-xs text-zinc-500 mt-0.5">
+                    First-in, first-out order · Wait times update automatically
+                  </p>
+                </div>
+                <span className="font-mono text-sm font-semibold text-[#1E1035] tabular-nums whitespace-nowrap">
+                  {waitingList.length} {waitingList.length === 1 ? 'person' : 'people'}
+                </span>
+              </div>
+
+              {waitingList.length === 0 ? (
+                <div className="px-6 py-14 text-center space-y-2">
+                  <Inbox className="w-8 h-8 text-zinc-300 mx-auto" />
+                  <p className="text-sm font-semibold text-[#1E1035]">Queue is currently empty</p>
+                  <p className="text-xs text-zinc-500 max-w-sm mx-auto">
+                    Students who join the {activeCentre.name} queue from the Student Dashboard will
+                    appear here in sequential order.
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-zinc-100 text-xs font-semibold text-zinc-500 bg-zinc-50/70">
+                        <th className="py-3 pl-6 pr-3 whitespace-nowrap">Pos</th>
+                        <th className="py-3 px-3 whitespace-nowrap">Ticket</th>
+                        <th className="py-3 px-3 whitespace-nowrap">Student</th>
+                        <th className="py-3 px-3 whitespace-nowrap">Joined</th>
+                        <th className="py-3 pl-3 pr-6 text-right whitespace-nowrap">Est. Wait</th>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      </div>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-100 text-sm">
+                      {waitingList.map((slot, index) => {
+                        const position = index + 1;
+                        const peopleAhead = index;
+                        const estWait = calculateWaitMinutes(
+                          peopleAhead,
+                          activeCentre.avgServiceTimeMinutes
+                        );
+                        const detail = ticketDetails[slot.ticketId];
+                        const isMine = detail?.ownerUid === user.uid;
+
+                        return (
+                          <tr
+                            key={slot.ticketId}
+                            className={`transition-colors ${
+                              isMine ? 'bg-violet-50/70' : 'hover:bg-zinc-50/80'
+                            }`}
+                          >
+                            <td className="py-3.5 pl-6 pr-3 font-mono font-semibold text-zinc-600 tabular-nums whitespace-nowrap">
+                              #{position}
+                            </td>
+                            <td className="py-3.5 px-3 font-mono font-bold text-[#1E1035] tabular-nums whitespace-nowrap">
+                              {slot.ticketNumber}
+                            </td>
+                            <td className="py-3.5 px-3 text-zinc-800 font-medium">
+                              <span>{detail?.studentName || 'Loading...'}</span>
+                              {isMine && (
+                                <span className="ml-2 text-xs font-semibold text-[#6D28D9]">
+                                  (Your ticket)
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3.5 px-3 font-mono text-xs text-zinc-500 tabular-nums whitespace-nowrap">
+                              {detail?.createdAt
+                                ? formatTimeShort(timestampToIso(detail.createdAt))
+                                : '--:--'}
+                            </td>
+                            <td className="py-3.5 pl-3 pr-6 text-right font-mono font-semibold text-[#6D28D9] tabular-nums whitespace-nowrap">
+                              {peopleAhead === 0 ? 'Next up (0 min)' : formatWaitTime(estWait)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </div>
+        );
+      })()}
     </div>
   );
 }

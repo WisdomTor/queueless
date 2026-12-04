@@ -1,0 +1,204 @@
+{
+  "entities": {
+    "ServiceCentre": {
+      "title": "ServiceCentre",
+      "description": "A campus service centre operating its own independent FIFO queue (no PII).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "ticketPrefix": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 5,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "avgServiceTimeMinutes": {
+          "type": "number"
+        },
+        "location": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "hours": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "iconKey": {
+          "type": "string",
+          "enum": [
+            "utensils",
+            "stethoscope",
+            "laptop",
+            "book",
+            "building",
+            "briefcase",
+            "credit-card",
+            "help-circle"
+          ]
+        },
+        "waitingOrder": {
+          "type": "array",
+          "description": "Bounded FIFO list of non-PII ticket summaries currently waiting."
+        },
+        "nowServing": {
+          "type": "object",
+          "description": "Currently called ticket summary or null."
+        },
+        "nextSequence": {
+          "type": "number"
+        },
+        "servedCount": {
+          "type": "number"
+        },
+        "lastActionType": {
+          "type": "string",
+          "enum": ["init", "join", "cancel", "call_next", "serve"]
+        },
+        "lastActionTicketId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "ticketPrefix",
+        "avgServiceTimeMinutes",
+        "location",
+        "hours",
+        "description",
+        "iconKey",
+        "waitingOrder",
+        "nowServing",
+        "nextSequence",
+        "servedCount",
+        "lastActionType",
+        "lastActionTicketId",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QueueTicket": {
+      "title": "QueueTicket",
+      "description": "An individual student queue ticket tied to an authenticated ownerUid.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "ticketNumber": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "centreId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "studentName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "called", "served", "cancelled"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ticketNumber",
+        "centreId",
+        "ownerUid",
+        "studentName",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Authorized campus staff member allowed to manage queues and create service locations.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "addedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "displayName", "addedByUid", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/centres/{centreId}": {
+      "schema": { "$ref": "#/entities/ServiceCentre" },
+      "description": "Public non-PII campus service centre documents and bounded FIFO waiting queue order."
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/QueueTicket" },
+      "description": "Private student queue ticket records accessible only to the owning student and authorized staff."
+    },
+    "/staff_members/{staffEmail}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "RBAC allowlist of authorized FUTMINNA staff emails managed exclusively by the admin."
+    }
+  }
+}
