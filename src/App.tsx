@@ -1,0 +1,222 @@
+import { useEffect, useState } from 'react';
+import { RotateCcw, GraduationCap, ShieldCheck } from 'lucide-react';
+import {
+  QueueState,
+  STORAGE_KEY,
+  ServiceCentreId,
+  callNextInQueue,
+  cancelCentreTicket,
+  createSeedState,
+  joinCentreQueue,
+  loadQueueState,
+  markCurrentAsServed,
+  saveQueueState,
+} from './lib/queue';
+import { StudentDashboard } from './components/StudentDashboard';
+import { StaffDashboard } from './components/StaffDashboard';
+
+type DashboardView = 'student' | 'staff';
+
+export default function App() {
+  const [queueState, setQueueState] = useState<QueueState>(() => loadQueueState());
+  const [activeView, setActiveView] = useState<DashboardView>('student');
+  const [studentName, setStudentName] = useState<string>('');
+
+  // Persist every state change immediately to localStorage
+  useEffect(() => {
+    saveQueueState(queueState);
+  }, [queueState]);
+
+  // Sync changes seamlessly across browser tabs using the same queue data
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === STORAGE_KEY) {
+        setQueueState(loadQueueState());
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
+
+  const handleJoinQueue = (centreId: ServiceCentreId) => {
+    setQueueState((prev) => joinCentreQueue(prev, centreId, studentName));
+  };
+
+  const handleCancelTicket = (centreId: ServiceCentreId, ticketId: string) => {
+    setQueueState((prev) => cancelCentreTicket(prev, centreId, ticketId));
+  };
+
+  const handleCallNext = (centreId: ServiceCentreId) => {
+    setQueueState((prev) => callNextInQueue(prev, centreId));
+  };
+
+  const handleMarkAsServed = (centreId: ServiceCentreId) => {
+    setQueueState((prev) => markCurrentAsServed(prev, centreId));
+  };
+
+  const handleDismissBanner = () => {
+    setQueueState((prev) => ({ ...prev, lastServedBanner: null }));
+  };
+
+  const handleResetDemo = () => {
+    const seeded = createSeedState();
+    setQueueState(seeded);
+    saveQueueState(seeded);
+  };
+
+  const totalWaiting =
+    queueState.centres.cafeteria.waiting.length +
+    queueState.centres.clinic.waiting.length +
+    queueState.centres.ict.waiting.length;
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F4F7FB] text-[#0B192C]">
+      {/* Clean 3-Zone Top Navigation Bar */}
+      <header className="bg-[#0B192C] text-white border-b border-white/10">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
+          <a
+            href="#top"
+            onClick={(e) => {
+              e.preventDefault();
+              setActiveView('student');
+            }}
+            className="text-lg font-extrabold tracking-tight text-white whitespace-nowrap shrink-0"
+          >
+            QueueLess
+          </a>
+
+          <nav
+            aria-label="Primary Navigation"
+            className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-300"
+          >
+            <a
+              href="#service-centres"
+              onClick={(e) => {
+                e.preventDefault();
+                setActiveView('student');
+              }}
+              className="hover:text-white transition-colors whitespace-nowrap shrink-0"
+            >
+              Service Centres
+            </a>
+            <a
+              href="#student-view"
+              onClick={(e) => {
+                e.preventDefault();
+                setActiveView('student');
+              }}
+              className="hover:text-white transition-colors whitespace-nowrap shrink-0"
+            >
+              Student Portal
+            </a>
+            <a
+              href="#staff-view"
+              onClick={(e) => {
+                e.preventDefault();
+                setActiveView('staff');
+              }}
+              className="hover:text-white transition-colors whitespace-nowrap shrink-0"
+            >
+              Staff Console
+            </a>
+          </nav>
+
+          <div className="flex items-center shrink-0">
+            <button
+              type="button"
+              onClick={handleResetDemo}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-white/10 hover:bg-white/20 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset Demo</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Deep Navy Workspace Hero & View Switcher */}
+      <div className="bg-[#0F233F] text-white border-b border-slate-200/20">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-7 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="space-y-1.5 max-w-2xl">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white text-balance">
+              Your time matters. Don&apos;t stand in line.
+            </h1>
+            <p className="text-sm text-slate-300">
+              Remote campus queue management across Main Cafeteria, School Clinic, and ICT Centre
+              <span className="mx-2 text-slate-500" aria-hidden="true">
+                ·
+              </span>
+              <span className="font-mono text-blue-300 tabular-nums">
+                {totalWaiting} {totalWaiting === 1 ? 'student' : 'students'} waiting campus-wide
+              </span>
+            </p>
+          </div>
+
+          {/* Student / Staff Dashboard Switch */}
+          <div
+            role="tablist"
+            aria-label="Dashboard View Switch"
+            className="inline-flex items-center p-1 bg-[#081322] rounded-xl border border-white/10 self-start md:self-center shrink-0"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === 'student'}
+              onClick={() => setActiveView('student')}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 ${
+                activeView === 'student'
+                  ? 'bg-[#2563EB] text-white shadow-xs'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <GraduationCap className="w-4 h-4" />
+              <span>Student Dashboard</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeView === 'staff'}
+              onClick={() => setActiveView('staff')}
+              className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 ${
+                activeView === 'staff'
+                  ? 'bg-[#2563EB] text-white shadow-xs'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>Staff Dashboard</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Content */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        {activeView === 'student' ? (
+          <StudentDashboard
+            state={queueState}
+            studentName={studentName}
+            onStudentNameChange={setStudentName}
+            onJoinQueue={handleJoinQueue}
+            onCancelTicket={handleCancelTicket}
+            onDismissBanner={handleDismissBanner}
+          />
+        ) : (
+          <StaffDashboard
+            state={queueState}
+            onCallNext={handleCallNext}
+            onMarkAsServed={handleMarkAsServed}
+          />
+        )}
+      </main>
+
+      {/* Quiet Footer */}
+      <footer className="border-t border-slate-200 bg-white mt-12">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+          <span>QueueLess Campus Services</span>
+          <span>Your time matters. Don&apos;t stand in line.</span>
+        </div>
+      </footer>
+    </div>
+  );
+}

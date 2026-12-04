@@ -1,0 +1,6 @@
+{
+  "name": "QueueLess",
+  "description": "Your time matters. Don't stand in line. Remote campus queue management for university service centres.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
