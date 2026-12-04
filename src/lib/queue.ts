@@ -1,4 +1,14 @@
-export type ServiceCentreId = 'cafeteria' | 'clinic' | 'ict';
+export type ServiceCentreId = string;
+
+export type CentreIconKey =
+  | 'utensils'
+  | 'stethoscope'
+  | 'laptop'
+  | 'book'
+  | 'building'
+  | 'briefcase'
+  | 'credit-card'
+  | 'help-circle';
 
 export interface ServiceCentreConfig {
   id: ServiceCentreId;
@@ -8,6 +18,17 @@ export interface ServiceCentreConfig {
   location: string;
   hours: string;
   description: string;
+  iconKey: CentreIconKey;
+}
+
+export interface NewServiceCentreInput {
+  name: string;
+  ticketPrefix: string;
+  avgServiceTimeMinutes: number;
+  location: string;
+  hours: string;
+  description: string;
+  iconKey: CentreIconKey;
 }
 
 export interface Ticket {
@@ -26,8 +47,9 @@ export interface CentreQueueRecord {
 }
 
 export interface QueueState {
+  centresConfig: ServiceCentreConfig[];
   centres: Record<ServiceCentreId, CentreQueueRecord>;
-  myTickets: Partial<Record<ServiceCentreId, string>>;
+  myTickets: Record<ServiceCentreId, string | undefined>;
   lastServedBanner: {
     centreId: ServiceCentreId;
     ticketNumber: string;
@@ -83,7 +105,7 @@ export class Queue<T> {
   }
 }
 
-export const SERVICE_CENTRES: ServiceCentreConfig[] = [
+export const DEFAULT_SERVICE_CENTRES: ServiceCentreConfig[] = [
   {
     id: 'cafeteria',
     name: 'Main Cafeteria',
@@ -92,6 +114,7 @@ export const SERVICE_CENTRES: ServiceCentreConfig[] = [
     location: 'Student Union, Ground Floor',
     hours: '07:30 – 20:00',
     description: 'Hot meals, express lunch counter, and meal-plan pickup.',
+    iconKey: 'utensils',
   },
   {
     id: 'clinic',
@@ -101,6 +124,7 @@ export const SERVICE_CENTRES: ServiceCentreConfig[] = [
     location: 'Health & Wellness Wing',
     hours: '08:00 – 18:00',
     description: 'General consultations, nurse triage, and medical clearances.',
+    iconKey: 'stethoscope',
   },
   {
     id: 'ict',
@@ -110,16 +134,18 @@ export const SERVICE_CENTRES: ServiceCentreConfig[] = [
     location: 'Academic Commons, Room 204',
     hours: '08:30 – 17:30',
     description: 'Campus Wi-Fi access, student ID cards, and portal support.',
+    iconKey: 'laptop',
   },
 ];
 
-export const SERVICE_CENTRE_MAP: Record<ServiceCentreId, ServiceCentreConfig> = {
-  cafeteria: SERVICE_CENTRES[0],
-  clinic: SERVICE_CENTRES[1],
-  ict: SERVICE_CENTRES[2],
-};
-
 export const STORAGE_KEY = 'queueless_campus_queue_v1';
+
+export function getCentreConfig(
+  state: QueueState,
+  centreId: ServiceCentreId
+): ServiceCentreConfig | undefined {
+  return state.centresConfig.find((c) => c.id === centreId);
+}
 
 export function calculateWaitMinutes(peopleAhead: number, avgServiceTimeMinutes: number): number {
   return Math.max(0, peopleAhead) * avgServiceTimeMinutes;
@@ -223,6 +249,7 @@ export function createSeedState(): QueueState {
   ]);
 
   return {
+    centresConfig: DEFAULT_SERVICE_CENTRES.map((c) => ({ ...c })),
     centres: {
       cafeteria: {
         waiting: cafeteriaQueue.toArray(),
@@ -255,7 +282,23 @@ function isValidCentreRecord(record: unknown): record is CentreQueueRecord {
     Array.isArray(r.waiting) &&
     typeof r.nextSequence === 'number' &&
     typeof r.servedCount === 'number' &&
-    (r.nowServing === null || (typeof r.nowServing === 'object' && typeof r.nowServing.ticketNumber === 'string'))
+    (r.nowServing === null ||
+      (typeof r.nowServing === 'object' && typeof r.nowServing.ticketNumber === 'string'))
+  );
+}
+
+function isValidCentreConfig(item: unknown): item is ServiceCentreConfig {
+  if (!item || typeof item !== 'object') return false;
+  const c = item as ServiceCentreConfig;
+  return (
+    typeof c.id === 'string' &&
+    c.id.length > 0 &&
+    typeof c.name === 'string' &&
+    c.name.length > 0 &&
+    typeof c.ticketPrefix === 'string' &&
+    c.ticketPrefix.length > 0 &&
+    typeof c.avgServiceTimeMinutes === 'number' &&
+    c.avgServiceTimeMinutes > 0
   );
 }
 
@@ -267,19 +310,40 @@ export function loadQueueState(): QueueState {
       saveQueueState(seeded);
       return seeded;
     }
-    const parsed = JSON.parse(raw) as QueueState;
-    if (
-      parsed &&
-      parsed.centres &&
-      isValidCentreRecord(parsed.centres.cafeteria) &&
-      isValidCentreRecord(parsed.centres.clinic) &&
-      isValidCentreRecord(parsed.centres.ict)
-    ) {
-      return {
-        centres: parsed.centres,
-        myTickets: parsed.myTickets ?? {},
-        lastServedBanner: parsed.lastServedBanner ?? null,
-      };
+    const parsed = JSON.parse(raw) as Partial<QueueState>;
+    const centresConfig =
+      Array.isArray(parsed.centresConfig) &&
+      parsed.centresConfig.length > 0 &&
+      parsed.centresConfig.every(isValidCentreConfig)
+        ? parsed.centresConfig.map((c) => ({
+            ...c,
+            iconKey: c.iconKey ?? 'building',
+            location: c.location ?? 'Main Campus',
+            hours: c.hours ?? '08:00 – 17:00',
+            description: c.description ?? 'Campus student support service desk.',
+          }))
+        : DEFAULT_SERVICE_CENTRES.map((c) => ({ ...c }));
+
+    if (parsed.centres && typeof parsed.centres === 'object') {
+      const normalizedCentres: Record<ServiceCentreId, CentreQueueRecord> = {};
+      let allValid = true;
+      for (const cfg of centresConfig) {
+        const rec = parsed.centres[cfg.id];
+        if (isValidCentreRecord(rec)) {
+          normalizedCentres[cfg.id] = rec;
+        } else {
+          allValid = false;
+          break;
+        }
+      }
+      if (allValid) {
+        return {
+          centresConfig,
+          centres: normalizedCentres,
+          myTickets: parsed.myTickets ?? {},
+          lastServedBanner: parsed.lastServedBanner ?? null,
+        };
+      }
     }
   } catch {
     // Fallback to clean seed state if storage is unreadable or corrupted
@@ -297,13 +361,113 @@ export function saveQueueState(state: QueueState): void {
   }
 }
 
+export function suggestTicketPrefix(name: string): string {
+  const letters = name.replace(/[^a-zA-Z\s]/g, '').trim().toUpperCase();
+  if (!letters) return 'LOC';
+  const words = letters.split(/\s+/).filter(Boolean);
+  if (words.length >= 3) {
+    return words
+      .slice(0, 3)
+      .map((w) => w[0])
+      .join('');
+  }
+  if (words.length === 2) {
+    return (words[0].slice(0, 2) + words[1][0]).slice(0, 3);
+  }
+  return words[0].slice(0, 3).padEnd(2, 'X');
+}
+
+export function addServiceCentre(
+  state: QueueState,
+  input: NewServiceCentreInput
+): { state: QueueState; newCentreId?: ServiceCentreId; error?: string } {
+  const name = input.name.trim();
+  const ticketPrefix = input.ticketPrefix.trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const location = input.location.trim();
+  const hours = input.hours.trim() || '08:00 – 17:00';
+  const description = input.description.trim() || 'Campus student service desk.';
+  const avgServiceTimeMinutes = Math.round(Number(input.avgServiceTimeMinutes));
+
+  if (name.length < 2) {
+    return { state, error: 'Please enter a location name (at least 2 characters).' };
+  }
+
+  if (state.centresConfig.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
+    return { state, error: `A service centre named "${name}" already exists.` };
+  }
+
+  if (ticketPrefix.length < 2 || ticketPrefix.length > 5) {
+    return { state, error: 'Ticket prefix must be 2 to 5 letters or numbers (e.g., LIB).' };
+  }
+
+  if (state.centresConfig.some((c) => c.ticketPrefix.toUpperCase() === ticketPrefix)) {
+    return {
+      state,
+      error: `Ticket prefix "${ticketPrefix}" is already used by another service centre.`,
+    };
+  }
+
+  if (!Number.isFinite(avgServiceTimeMinutes) || avgServiceTimeMinutes < 1 || avgServiceTimeMinutes > 120) {
+    return { state, error: 'Average service time must be between 1 and 120 minutes.' };
+  }
+
+  if (location.length < 2) {
+    return { state, error: 'Please specify the campus building or room location.' };
+  }
+
+  const baseSlug =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'centre';
+  let id = baseSlug;
+  let counter = 2;
+  while (state.centres[id]) {
+    id = `${baseSlug}-${counter}`;
+    counter += 1;
+  }
+
+  const newConfig: ServiceCentreConfig = {
+    id,
+    name,
+    ticketPrefix,
+    avgServiceTimeMinutes,
+    location,
+    hours,
+    description,
+    iconKey: input.iconKey,
+  };
+
+  const emptyQueue = new Queue<Ticket>();
+
+  return {
+    newCentreId: id,
+    state: {
+      ...state,
+      centresConfig: [...state.centresConfig, newConfig],
+      centres: {
+        ...state.centres,
+        [id]: {
+          waiting: emptyQueue.toArray(),
+          nowServing: null,
+          nextSequence: 101,
+          servedCount: 0,
+        },
+      },
+    },
+  };
+}
+
 export function joinCentreQueue(
   state: QueueState,
   centreId: ServiceCentreId,
   studentName: string
 ): QueueState {
-  const centreConfig = SERVICE_CENTRE_MAP[centreId];
+  const centreConfig = getCentreConfig(state, centreId);
   const record = state.centres[centreId];
+  if (!centreConfig || !record) {
+    return state;
+  }
 
   // Prevent duplicate active ticket at the same centre for the current student
   const existingTicketId = state.myTickets[centreId];
@@ -354,6 +518,8 @@ export function cancelCentreTicket(
   ticketId: string
 ): QueueState {
   const record = state.centres[centreId];
+  if (!record) return state;
+
   const queue = new Queue<Ticket>(record.waiting);
   const removedFromWaiting = queue.removeWhere((t) => t.id === ticketId);
 
@@ -383,8 +549,10 @@ export function cancelCentreTicket(
 
 export function callNextInQueue(state: QueueState, centreId: ServiceCentreId): QueueState {
   const record = state.centres[centreId];
-  const queue = new Queue<Ticket>(record.waiting);
+  const centreConfig = getCentreConfig(state, centreId);
+  if (!record || !centreConfig) return state;
 
+  const queue = new Queue<Ticket>(record.waiting);
   if (queue.isEmpty()) {
     return state;
   }
@@ -401,7 +569,7 @@ export function callNextInQueue(state: QueueState, centreId: ServiceCentreId): Q
     nextBanner = {
       centreId,
       ticketNumber: previousServing.ticketNumber,
-      centreName: SERVICE_CENTRE_MAP[centreId].name,
+      centreName: centreConfig.name,
     };
   }
 
@@ -423,6 +591,9 @@ export function callNextInQueue(state: QueueState, centreId: ServiceCentreId): Q
 
 export function markCurrentAsServed(state: QueueState, centreId: ServiceCentreId): QueueState {
   const record = state.centres[centreId];
+  const centreConfig = getCentreConfig(state, centreId);
+  if (!record || !centreConfig) return state;
+
   const queue = new Queue<Ticket>(record.waiting);
 
   let servedTicket: Ticket | undefined = record.nowServing ?? undefined;
@@ -431,7 +602,6 @@ export function markCurrentAsServed(state: QueueState, centreId: ServiceCentreId
   if (servedTicket) {
     nextNowServing = null;
   } else {
-    // If no student was explicitly called first, serve the front student in queue directly
     servedTicket = queue.dequeue();
   }
 
@@ -447,7 +617,7 @@ export function markCurrentAsServed(state: QueueState, centreId: ServiceCentreId
     nextBanner = {
       centreId,
       ticketNumber: servedTicket.ticketNumber,
-      centreName: SERVICE_CENTRE_MAP[centreId].name,
+      centreName: centreConfig.name,
     };
   }
 
@@ -484,8 +654,11 @@ export function getStudentTicketStatus(
   if (!ticketId) {
     return null;
   }
-  const centre = SERVICE_CENTRE_MAP[centreId];
+  const centre = getCentreConfig(state, centreId);
   const record = state.centres[centreId];
+  if (!centre || !record) {
+    return null;
+  }
 
   if (record.nowServing && record.nowServing.id === ticketId) {
     return {

@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { RotateCcw, GraduationCap, ShieldCheck } from 'lucide-react';
 import {
+  NewServiceCentreInput,
   QueueState,
   STORAGE_KEY,
   ServiceCentreId,
+  addServiceCentre,
   callNextInQueue,
   cancelCentreTicket,
   createSeedState,
@@ -54,6 +56,17 @@ export default function App() {
     setQueueState((prev) => markCurrentAsServed(prev, centreId));
   };
 
+  const handleAddLocation = (
+    input: NewServiceCentreInput
+  ): { newCentreId?: ServiceCentreId; error?: string } => {
+    const result = addServiceCentre(queueState, input);
+    if (result.error) {
+      return { error: result.error };
+    }
+    setQueueState(result.state);
+    return { newCentreId: result.newCentreId };
+  };
+
   const handleDismissBanner = () => {
     setQueueState((prev) => ({ ...prev, lastServedBanner: null }));
   };
@@ -64,10 +77,15 @@ export default function App() {
     saveQueueState(seeded);
   };
 
-  const totalWaiting =
-    queueState.centres.cafeteria.waiting.length +
-    queueState.centres.clinic.waiting.length +
-    queueState.centres.ict.waiting.length;
+  const totalWaiting = Object.values(queueState.centres).reduce(
+    (sum, record) => sum + record.waiting.length,
+    0
+  );
+
+  const centreSummaryText =
+    queueState.centresConfig.length <= 3
+      ? queueState.centresConfig.map((c) => c.name).join(', ')
+      : `${queueState.centresConfig.length} campus service centres`;
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F4F7FB] text-[#0B192C]">
@@ -142,7 +160,7 @@ export default function App() {
               Your time matters. Don&apos;t stand in line.
             </h1>
             <p className="text-sm text-slate-300">
-              Remote campus queue management across Main Cafeteria, School Clinic, and ICT Centre
+              Remote campus queue management across {centreSummaryText}
               <span className="mx-2 text-slate-500" aria-hidden="true">
                 ·
               </span>
@@ -206,6 +224,7 @@ export default function App() {
             state={queueState}
             onCallNext={handleCallNext}
             onMarkAsServed={handleMarkAsServed}
+            onAddLocation={handleAddLocation}
           />
         )}
       </main>

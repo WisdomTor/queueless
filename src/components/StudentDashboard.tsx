@@ -1,8 +1,4 @@
-import React from 'react';
 import {
-  Utensils,
-  Stethoscope,
-  Laptop,
   Users,
   Clock,
   Ticket as TicketIcon,
@@ -13,12 +9,12 @@ import {
 } from 'lucide-react';
 import {
   QueueState,
-  SERVICE_CENTRES,
   ServiceCentreId,
   calculateWaitMinutes,
   formatWaitTime,
   getStudentTicketStatus,
 } from '../lib/queue';
+import { getCentreIcon } from '../lib/centreIcons';
 
 interface StudentDashboardProps {
   state: QueueState;
@@ -29,12 +25,6 @@ interface StudentDashboardProps {
   onDismissBanner: () => void;
 }
 
-const CENTRE_ICONS: Record<ServiceCentreId, React.ComponentType<{ className?: string }>> = {
-  cafeteria: Utensils,
-  clinic: Stethoscope,
-  ict: Laptop,
-};
-
 export function StudentDashboard({
   state,
   studentName,
@@ -43,9 +33,9 @@ export function StudentDashboard({
   onCancelTicket,
   onDismissBanner,
 }: StudentDashboardProps) {
-  const activeStatuses = SERVICE_CENTRES.map((centre) =>
-    getStudentTicketStatus(state, centre.id)
-  ).filter((item): item is NonNullable<typeof item> => item !== null);
+  const activeStatuses = state.centresConfig
+    .map((centre) => getStudentTicketStatus(state, centre.id))
+    .filter((item): item is NonNullable<typeof item> => item !== null);
 
   return (
     <div className="space-y-8">
@@ -78,7 +68,7 @@ export function StudentDashboard({
         </div>
       )}
 
-      {/* Active Tickets Summary Section (shown when student holds 1+ tickets) */}
+      {/* Active Tickets Summary Section */}
       {activeStatuses.length > 0 && (
         <section id="active-tickets" aria-labelledby="active-tickets-heading" className="space-y-4">
           <div className="flex items-baseline justify-between gap-4">
@@ -209,9 +199,10 @@ export function StudentDashboard({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {SERVICE_CENTRES.map((centre) => {
-            const Icon = CENTRE_ICONS[centre.id];
+          {state.centresConfig.map((centre) => {
+            const Icon = getCentreIcon(centre.iconKey);
             const record = state.centres[centre.id];
+            if (!record) return null;
             const peopleWaiting = record.waiting.length;
             const estWaitForNewJoiner = calculateWaitMinutes(
               peopleWaiting,
