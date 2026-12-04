@@ -1,0 +1,19 @@
+{
+  "id": "/",
+  "name": "QueueLess — FUTMINNA Campus Queue",
+  "short_name": "QueueLess",
+  "description": "Your time matters. Don't stand in line. Join FUTMINNA campus service queues remotely.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#1E1035",
+  "background_color": "#F7F6FA",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

@@ -29,6 +29,7 @@ import {
   computeActiveTicketStatuses,
   getBrowserNotificationStatus,
   playQueueChime,
+  registerNotificationServiceWorker,
   requestBrowserNotificationPermission,
   sendBrowserNotification,
   unlockAudioContext,
@@ -198,7 +199,7 @@ export default function App() {
       }
 
       for (const alert of newAlerts) {
-        sendBrowserNotification(alert.title, alert.message, `queueless-${alert.ticketId}`);
+        void sendBrowserNotification(alert.title, alert.message, `queueless-${alert.ticketId}`);
       }
     } else {
       setQueueAlerts((prev) => {
@@ -207,6 +208,10 @@ export default function App() {
       });
     }
   }, [activeStatuses, soundEnabled]);
+
+  useEffect(() => {
+    void registerNotificationServiceWorker();
+  }, []);
 
   // 3.6 Update browser tab title for countdown tickets (<= 10) or called tickets
   useEffect(() => {
@@ -329,7 +334,7 @@ export default function App() {
     const status = await requestBrowserNotificationPermission();
     setBrowserNotifStatus(status);
     if (status === 'granted') {
-      sendBrowserNotification(
+      await sendBrowserNotification(
         'QueueLess Alerts Enabled',
         'You will be notified of position shifts starting from #10 down to your turn.',
         'queueless-alerts-enabled'
@@ -348,6 +353,9 @@ export default function App() {
     if (!emailVerified) {
       setActionError('Please verify your email address above before joining a queue.');
       return;
+    }
+    if (getBrowserNotificationStatus() === 'default') {
+      void handleEnableBrowserAlerts();
     }
     await executeJoinQueue(centreId, user);
   };

@@ -30,6 +30,7 @@ import {
   COUNTDOWN_THRESHOLD,
   ComputedTicketStatus,
   QueueAlertItem,
+  getNotificationSupportContext,
 } from '../lib/notifications';
 
 interface StudentDashboardProps {
@@ -93,6 +94,7 @@ export function StudentDashboard({
 }: StudentDashboardProps) {
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
+  const supportCtx = getNotificationSupportContext();
 
   const getCentreTicketStatus = (centreId: string): ComputedTicketStatus | null =>
     activeStatuses.find((s) => s.centre.id === centreId) ?? null;
@@ -271,7 +273,7 @@ export function StudentDashboard({
               <CheckCircle2 className="w-3.5 h-3.5" />
               <span>Browser Alerts On</span>
             </span>
-          ) : browserNotifStatus === 'default' ? (
+          ) : browserNotifStatus === 'default' && !supportCtx.isInIframe ? (
             <button
               type="button"
               onClick={() => void onEnableBrowserAlerts()}
@@ -281,11 +283,15 @@ export function StudentDashboard({
               <span>Enable Browser Alerts</span>
             </button>
           ) : (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-zinc-100 text-zinc-600 whitespace-nowrap">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-zinc-100 text-zinc-600">
               <span>
-                {browserNotifStatus === 'denied'
-                  ? 'Browser pop-ups blocked · In-app & sound active'
-                  : 'In-app & sound alerts active'}
+                {supportCtx.isIOSNonStandalone
+                  ? 'iPhone: tap Share → Add to Home Screen for pop-ups'
+                  : supportCtx.isInIframe
+                    ? 'Open in standalone browser tab for pop-up alerts'
+                    : browserNotifStatus === 'denied'
+                      ? 'Pop-ups blocked in browser settings · In-app & sound active'
+                      : 'In-app & sound alerts active'}
               </span>
             </span>
           )}

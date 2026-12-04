@@ -70,6 +70,52 @@ export function computeActiveTicketStatuses(
   return activeStatuses;
 }
 
+export interface NotificationSupportContext {
+  isInIframe: boolean;
+  isIOSNonStandalone: boolean;
+}
+
+export function getNotificationSupportContext(): NotificationSupportContext {
+  try {
+    if (typeof window === 'undefined') {
+      return { isInIframe: false, isIOSNonStandalone: false };
+    }
+    let isInIframe = false;
+    try {
+      isInIframe = window.self !== window.top;
+    } catch {
+      isInIframe = true;
+    }
+    const ua = window.navigator.userAgent.toLowerCase();
+    const isIOS = /iphone|ipad|ipod/.test(ua);
+    const isStandalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+
+    return {
+      isInIframe,
+      isIOSNonStandalone: isIOS && !isStandalone,
+    };
+  } catch {
+    return { isInIframe: false, isIOSNonStandalone: false };
+  }
+}
+
+export async function registerNotificationServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+  try {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+      return null;
+    }
+    const existing = await navigator.serviceWorker.getRegistration('/');
+    if (existing) {
+      return existing;
+    }
+    return await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+  } catch {
+    return null;
+  }
+}
+
 export function getBrowserNotificationStatus(): BrowserNotificationStatus {
   try {
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -87,16 +133,24 @@ export async function requestBrowserNotificationPermission(): Promise<BrowserNot
       return 'unsupported';
     }
     if (Notification.permission === 'granted') {
+      void registerNotificationServiceWorker();
       return 'granted';
     }
     const result = await Notification.requestPermission();
+    if (result === 'granted') {
+      void registerNotificationServiceWorker();
+    }
     return result;
   } catch {
     return getBrowserNotificationStatus();
   }
 }
 
-export function sendBrowserNotification(title: string, body: string, tag: string): void {
+export async function sendBrowserNotification(
+  title: string,
+  body: string,
+  tag: string
+): Promise<void> {
   try {
     if (typeof window === 'undefined' || !('Notification' in window)) {
       return;
@@ -104,9 +158,27 @@ export function sendBrowserNotification(title: string, body: string, tag: string
     if (Notification.permission !== 'granted') {
       return;
     }
+
+    // Android Chrome requires ServiceWorkerRegistration.showNotification() instead of new Notification()
+    if ('serviceWorker' in navigator) {
+      const reg =
+        (await navigator.serviceWorker.getRegistration('/')) ||
+        (await registerNotificationServiceWorker());
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title, {
+          body,
+          tag,
+          icon: '/icon.svg',
+          badge: '/icon.svg',
+        });
+        return;
+      }
+    }
+
     new Notification(title, {
       body,
       tag,
+      icon: '/icon.svg',
     });
   } catch {
     // Ignore restricted iframe / OS notification errors gracefully
