@@ -121,10 +121,10 @@ export function StaffDashboard({
       <div className="space-y-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-xl font-bold tracking-tight text-[#0B192C]">
+            <h2 className="text-xl font-bold tracking-tight text-[#1E1035]">
               Add Campus Location
             </h2>
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-zinc-600">
               Staff-only setup. New locations immediately get their own queue and appear for students.
             </p>
           </div>
@@ -134,7 +134,7 @@ export function StaffDashboard({
               setFormError(null);
               setSubView('queues');
             }}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] text-sm font-semibold text-[#0B192C] bg-white border border-slate-200 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] text-sm font-semibold text-[#1E1035] bg-white border border-zinc-200 hover:bg-zinc-50 rounded-lg transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9]"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Queues</span>
@@ -145,7 +145,7 @@ export function StaffDashboard({
           {/* Form Card */}
           <form
             onSubmit={handleSubmitLocation}
-            className="lg:col-span-7 bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-5"
+            className="lg:col-span-7 bg-white rounded-xl border border-zinc-200 shadow-sm p-6 space-y-5"
           >
             {formError && (
               <div
@@ -161,7 +161,7 @@ export function StaffDashboard({
               <div className="sm:col-span-2">
                 <label
                   htmlFor="location-name"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                  className="block text-xs font-semibold text-zinc-700 mb-1.5"
                 >
                   Location Name
                 </label>
@@ -173,14 +173,14 @@ export function StaffDashboard({
                   onChange={(e) => handleNameChange(e.target.value)}
                   placeholder="e.g., Campus Library Desk"
                   maxLength={50}
-                  className="w-full px-3.5 py-2.5 min-h-[42px] text-sm bg-white border border-slate-200 rounded-lg text-[#0B192C] placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15"
+                  className="w-full px-3.5 py-2.5 min-h-[42px] text-sm bg-white border border-zinc-200 rounded-lg text-[#1E1035] placeholder:text-zinc-400 focus:outline-none focus:border-[#6D28D9] focus:ring-2 focus:ring-[#6D28D9]/15"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="location-prefix"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                  className="block text-xs font-semibold text-zinc-700 mb-1.5"
                 >
                   Ticket Prefix
                 </label>
@@ -192,7 +192,7 @@ export function StaffDashboard({
                   onChange={(e) => handlePrefixChange(e.target.value)}
                   placeholder="LIB"
                   maxLength={5}
-                  className="w-full px-3.5 py-2.5 min-h-[42px] text-sm font-mono uppercase bg-white border border-slate-200 rounded-lg text-[#0B192C] placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15"
+                  className="w-full px-3.5 py-2.5 min-h-[42px] text-sm font-mono uppercase bg-white border border-zinc-200 rounded-lg text-[#1E1035] placeholder:text-zinc-400 focus:outline-none focus:border-[#6D28D9] focus:ring-2 focus:ring-[#6D28D9]/15"
                 />
               </div>
             </div>
@@ -201,7 +201,7 @@ export function StaffDashboard({
               <div>
                 <label
                   htmlFor="location-building"
-                  className="block text-xs font-semibold text-slate-700 mb-1.5"
+                  className="block text-xs font-semibold text-zinc-700 mb-1.5"
                 >
                   Building / Room
                 </label>
@@ -216,7 +216,7 @@ export function StaffDashboard({
                   }}
                   placeholder="e.g., Central Library, Ground Floor"
                   maxLength={60}
-                  className="w-full px-3.5 py-2.5 min-h-[42px] text-sm bg-white border border-slate-200 rounded-lg text-[#0B192C] placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15"
+                  className="w-full px-3.5 py-2.5 min-h-[42px] text-sm bg-white border border-zinc-200 rounded-lg text-[#1E1035] placeholder:text-zinc-400 focus:outline-none focus:border-[#6D28D9] focus:ring-2 focus:ring-[#6D28D9]/15"
                 />
               </div>
 
@@ -224,7 +224,7 @@ export function StaffDashboard({
                 <div>
                   <label
                     htmlFor="location-avg-time"
-                    className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    className="block text-xs font-semibold text-zinc-700 mb-1.5"
                   >
                     Avg. Service (min)
                   </label>
@@ -239,14 +239,14 @@ export function StaffDashboard({
                       setAvgServiceTimeMinutes(e.target.value);
                       if (formError) setFormError(null);
                     }}
-                    className="w-full px-3.5 py-2.5 min-h-[42px] text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg text-[#0B192C] focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15"
+                    className="w-full px-3.5 py-2.5 min-h-[42px] text-sm font-mono tabular-nums bg-white border border-zinc-200 rounded-lg text-[#1E1035] focus:outline-none focus:border-[#6D28D9] focus:ring-2 focus:ring-[#6D28D9]/15"
                   />
                 </div>
 
                 <div>
                   <label
                     htmlFor="location-hours"
-                    className="block text-xs font-semibold text-slate-700 mb-1.5"
+                    className="block text-xs font-semibold text-zinc-700 mb-1.5"
                   >
                     Hours
                   </label>
@@ -257,7 +257,7 @@ export function StaffDashboard({
                     onChange={(e) => setHours(e.target.value)}
                     placeholder="08:00 – 17:00"
                     maxLength={25}
-                    className="w-full px-3.5 py-2.5 min-h-[42px] text-sm bg-white border border-slate-200 rounded-lg text-[#0B192C] placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15"
+                    className="w-full px-3.5 py-2.5 min-h-[42px] text-sm bg-white border border-zinc-200 rounded-lg text-[#1E1035] placeholder:text-zinc-400 focus:outline-none focus:border-[#6D28D9] focus:ring-2 focus:ring-[#6D28D9]/15"
                   />
                 </div>
               </div>
@@ -266,7 +266,7 @@ export function StaffDashboard({
             <div>
               <label
                 htmlFor="location-description"
-                className="block text-xs font-semibold text-slate-700 mb-1.5"
+                className="block text-xs font-semibold text-zinc-700 mb-1.5"
               >
                 Service Description
               </label>
@@ -277,12 +277,12 @@ export function StaffDashboard({
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="e.g., Book loans, study room reservations, and printing support."
                 maxLength={120}
-                className="w-full px-3.5 py-2.5 min-h-[42px] text-sm bg-white border border-slate-200 rounded-lg text-[#0B192C] placeholder:text-slate-400 focus:outline-none focus:border-[#2563EB] focus:ring-2 focus:ring-[#2563EB]/15"
+                className="w-full px-3.5 py-2.5 min-h-[42px] text-sm bg-white border border-zinc-200 rounded-lg text-[#1E1035] placeholder:text-zinc-400 focus:outline-none focus:border-[#6D28D9] focus:ring-2 focus:ring-[#6D28D9]/15"
               />
             </div>
 
             <div>
-              <span className="block text-xs font-semibold text-slate-700 mb-2">
+              <span className="block text-xs font-semibold text-zinc-700 mb-2">
                 Location Icon
               </span>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -296,8 +296,8 @@ export function StaffDashboard({
                       onClick={() => setIconKey(option.key)}
                       className={`flex items-center gap-2 px-3 py-2.5 min-h-[40px] rounded-lg border text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
                         active
-                          ? 'bg-[#0B192C] text-white border-[#0B192C]'
-                          : 'bg-white text-slate-700 border-slate-200 hover:border-slate-300'
+                          ? 'bg-[#1E1035] text-white border-[#1E1035]'
+                          : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-300'
                       }`}
                     >
                       <OptionIcon className="w-4 h-4 shrink-0" />
@@ -308,20 +308,20 @@ export function StaffDashboard({
               </div>
             </div>
 
-            <div className="pt-4 border-t border-slate-100 flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-3">
+            <div className="pt-4 border-t border-zinc-100 flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-3">
               <button
                 type="button"
                 onClick={() => {
                   resetForm();
                   setSubView('queues');
                 }}
-                className="px-4 py-2.5 min-h-[44px] text-sm font-semibold text-slate-600 hover:text-[#0B192C] bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                className="px-4 py-2.5 min-h-[44px] text-sm font-semibold text-zinc-600 hover:text-[#1E1035] bg-zinc-100 hover:bg-zinc-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 min-h-[44px] text-sm font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] rounded-lg transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9]"
               >
                 <Plus className="w-4 h-4" />
                 <span>Create Location</span>
@@ -331,48 +331,48 @@ export function StaffDashboard({
 
           {/* Right Column: Live Card Preview & Existing Prefixes */}
           <div className="lg:col-span-5 space-y-6">
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-4">
-              <div className="text-xs font-semibold text-slate-500">Student Card Preview</div>
-              <div className="pt-3 border-t border-slate-100 space-y-4">
+            <div className="bg-white rounded-xl border border-zinc-200 shadow-sm p-6 space-y-4">
+              <div className="text-xs font-semibold text-zinc-500">Student Card Preview</div>
+              <div className="pt-3 border-t border-zinc-100 space-y-4">
                 <div className="flex items-center gap-3.5">
-                  <div className="w-11 h-11 rounded-lg bg-[#0B192C] text-white flex items-center justify-center shrink-0">
+                  <div className="w-11 h-11 rounded-lg bg-[#1E1035] text-white flex items-center justify-center shrink-0">
                     <PreviewIcon className="w-5 h-5" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-base font-bold text-[#0B192C] truncate">
+                    <div className="text-base font-bold text-[#1E1035] truncate">
                       {previewName}
                     </div>
-                    <div className="text-xs text-slate-500 truncate">
+                    <div className="text-xs text-zinc-500 truncate">
                       {location.trim() || 'Campus Building / Room'}
                     </div>
                   </div>
                 </div>
 
-                <p className="text-sm text-slate-600">
+                <p className="text-sm text-zinc-600">
                   {description.trim() || 'Campus student service desk.'}
                 </p>
 
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
                   <span>Open {hours.trim() || '08:00 – 17:00'}</span>
                   <span aria-hidden="true">·</span>
                   <span>{previewAvg} min avg service</span>
                   <span aria-hidden="true">·</span>
-                  <span className="font-mono font-semibold text-[#0B192C]">
+                  <span className="font-mono font-semibold text-[#1E1035]">
                     First ticket {previewPrefix}-101
                   </span>
                 </div>
               </div>
             </div>
 
-            <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-3">
-              <div className="text-xs font-semibold text-slate-500">
+            <div className="bg-white rounded-xl border border-zinc-200 shadow-sm p-6 space-y-3">
+              <div className="text-xs font-semibold text-zinc-500">
                 Active Locations ({state.centresConfig.length})
               </div>
-              <div className="divide-y divide-slate-100">
+              <div className="divide-y divide-zinc-100">
                 {state.centresConfig.map((item) => (
                   <div key={item.id} className="py-2.5 flex items-center justify-between gap-3 text-sm">
-                    <span className="font-medium text-[#0B192C] truncate">{item.name}</span>
-                    <span className="font-mono text-xs font-semibold text-slate-500 whitespace-nowrap">
+                    <span className="font-medium text-[#1E1035] truncate">{item.name}</span>
+                    <span className="font-mono text-xs font-semibold text-zinc-500 whitespace-nowrap">
                       {item.ticketPrefix} · {item.avgServiceTimeMinutes}m avg
                     </span>
                   </div>
@@ -401,10 +401,10 @@ export function StaffDashboard({
       <section aria-label="Select service centre queue" className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-xl font-bold tracking-tight text-[#0B192C]">
+            <h2 className="text-xl font-bold tracking-tight text-[#1E1035]">
               Staff Queue Console
             </h2>
-            <p className="text-sm text-slate-600">
+            <p className="text-sm text-zinc-600">
               Call the next student in line, mark tickets as served, or add a new campus location.
             </p>
           </div>
@@ -415,7 +415,7 @@ export function StaffDashboard({
               setFormError(null);
               setSubView('add-location');
             }}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg shadow-xs transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 min-h-[42px] text-sm font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] rounded-lg shadow-xs transition-colors whitespace-nowrap shrink-0 self-start sm:self-auto cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9]"
           >
             <Plus className="w-4 h-4" />
             <span>Add Location</span>
@@ -438,17 +438,17 @@ export function StaffDashboard({
                 key={item.id}
                 type="button"
                 onClick={() => setSelectedCentreId(item.id)}
-                className={`text-left rounded-xl p-5 border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB] ${
+                className={`text-left rounded-xl p-5 border transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9] ${
                   isSelected
-                    ? 'bg-[#0B192C] text-white border-[#0B192C] shadow-sm'
-                    : 'bg-white text-[#0B192C] border-slate-200 hover:border-slate-300 shadow-xs'
+                    ? 'bg-[#1E1035] text-white border-[#1E1035] shadow-sm'
+                    : 'bg-white text-[#1E1035] border-zinc-200 hover:border-zinc-300 shadow-xs'
                 }`}
               >
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div
                       className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                        isSelected ? 'bg-[#2563EB] text-white' : 'bg-slate-100 text-[#0B192C]'
+                        isSelected ? 'bg-[#6D28D9] text-white' : 'bg-zinc-100 text-[#1E1035]'
                       }`}
                     >
                       <Icon className="w-4 h-4" />
@@ -457,7 +457,7 @@ export function StaffDashboard({
                       <div className="font-bold text-sm truncate">{item.name}</div>
                       <div
                         className={`text-xs truncate ${
-                          isSelected ? 'text-slate-300' : 'text-slate-500'
+                          isSelected ? 'text-purple-200/75' : 'text-zinc-500'
                         }`}
                       >
                         {itemRecord.nowServing
@@ -473,7 +473,7 @@ export function StaffDashboard({
                     </div>
                     <div
                       className={`text-xs tabular-nums ${
-                        isSelected ? 'text-blue-300' : 'text-slate-500'
+                        isSelected ? 'text-violet-300' : 'text-zinc-500'
                       }`}
                     >
                       {formatWaitTime(totalEstWait)}
@@ -491,53 +491,53 @@ export function StaffDashboard({
         {/* Left Column: Now Serving & Primary Controls */}
         <section
           aria-labelledby="now-serving-heading"
-          className="lg:col-span-5 bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-6"
+          className="lg:col-span-5 bg-white rounded-xl border border-zinc-200 shadow-sm p-6 space-y-6"
         >
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-lg bg-[#0B192C] text-white flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-lg bg-[#1E1035] text-white flex items-center justify-center shrink-0">
                 <ActiveIcon className="w-5 h-5" />
               </div>
               <div>
-                <h3 id="now-serving-heading" className="text-base font-bold text-[#0B192C]">
+                <h3 id="now-serving-heading" className="text-base font-bold text-[#1E1035]">
                   {centre.name}
                 </h3>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-zinc-500">
                   {centre.avgServiceTimeMinutes} min avg service · {record.servedCount} served today
                 </p>
               </div>
             </div>
           </div>
 
-          <div className="pt-5 border-t border-slate-100 space-y-2">
-            <div className="flex items-center gap-2 text-xs font-medium text-slate-500">
-              <BellRing className="w-3.5 h-3.5 text-[#2563EB]" />
+          <div className="pt-5 border-t border-zinc-100 space-y-2">
+            <div className="flex items-center gap-2 text-xs font-medium text-zinc-500">
+              <BellRing className="w-3.5 h-3.5 text-[#6D28D9]" />
               <span>Now Serving at Counter</span>
             </div>
 
             {nowServing ? (
               <div className="pt-1 flex items-baseline justify-between gap-4">
                 <div>
-                  <div className="font-mono text-3xl font-bold text-[#0B192C] tabular-nums">
+                  <div className="font-mono text-3xl font-bold text-[#1E1035] tabular-nums">
                     {nowServing.ticketNumber}
                   </div>
-                  <div className="text-sm font-medium text-slate-700 mt-1">
+                  <div className="text-sm font-medium text-zinc-700 mt-1">
                     {nowServing.studentName}
                   </div>
-                  <div className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                  <div className="text-xs text-zinc-500 mt-0.5 tabular-nums">
                     Joined at {formatTimeShort(nowServing.joinedAt)}
                   </div>
                 </div>
-                <span className="text-xs font-semibold text-[#2563EB] whitespace-nowrap">
+                <span className="text-xs font-semibold text-[#6D28D9] whitespace-nowrap">
                   At Counter
                 </span>
               </div>
             ) : (
               <div className="py-3">
-                <div className="font-mono text-2xl font-bold text-slate-300 tabular-nums">
+                <div className="font-mono text-2xl font-bold text-zinc-300 tabular-nums">
                   ---
                 </div>
-                <p className="text-sm text-slate-500 mt-1">
+                <p className="text-sm text-zinc-500 mt-1">
                   {waitingList.length > 0
                     ? `No ticket called yet. Click Call Next to bring ${waitingList[0].ticketNumber} to the counter.`
                     : 'No students currently waiting in this queue.'}
@@ -547,12 +547,12 @@ export function StaffDashboard({
           </div>
 
           {/* Primary Staff Actions */}
-          <div className="pt-5 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="pt-5 border-t border-zinc-100 grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               type="button"
               onClick={() => onCallNext(activeCentreId)}
               disabled={!canCallNext}
-              className="inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] text-sm font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] disabled:bg-slate-200 disabled:text-slate-400 rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2563EB]"
+              className="inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] text-sm font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] disabled:bg-zinc-200 disabled:text-zinc-400 rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6D28D9]"
             >
               <UserCheck className="w-4 h-4" />
               <span>Call Next</span>
@@ -562,29 +562,29 @@ export function StaffDashboard({
               type="button"
               onClick={() => onMarkAsServed(activeCentreId)}
               disabled={!canMarkServed}
-              className="inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] text-sm font-semibold text-white bg-[#0B192C] hover:bg-[#162D4C] disabled:bg-slate-200 disabled:text-slate-400 rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0B192C]"
+              className="inline-flex items-center justify-center gap-2 px-4 py-3 min-h-[44px] text-sm font-semibold text-white bg-[#1E1035] hover:bg-[#331D59] disabled:bg-zinc-200 disabled:text-zinc-400 rounded-lg transition-colors whitespace-nowrap cursor-pointer disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E1035]"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>Mark as Served</span>
             </button>
           </div>
 
-          <div className="pt-4 border-t border-slate-100 grid grid-cols-2 gap-4">
+          <div className="pt-4 border-t border-zinc-100 grid grid-cols-2 gap-4">
             <div>
-              <div className="flex items-center gap-1.5 text-xs text-slate-500">
-                <Users className="w-3.5 h-3.5 text-slate-400" />
+              <div className="flex items-center gap-1.5 text-xs text-zinc-500">
+                <Users className="w-3.5 h-3.5 text-zinc-400" />
                 <span>Waiting in Queue</span>
               </div>
-              <div className="mt-1 font-mono text-xl font-bold text-[#0B192C] tabular-nums">
+              <div className="mt-1 font-mono text-xl font-bold text-[#1E1035] tabular-nums">
                 {waitingList.length}
               </div>
             </div>
             <div>
-              <div className="flex items-center gap-1.5 text-xs text-slate-500">
-                <Clock className="w-3.5 h-3.5 text-slate-400" />
+              <div className="flex items-center gap-1.5 text-xs text-zinc-500">
+                <Clock className="w-3.5 h-3.5 text-zinc-400" />
                 <span>Backlog Wait</span>
               </div>
-              <div className="mt-1 font-mono text-xl font-bold text-[#2563EB] tabular-nums">
+              <div className="mt-1 font-mono text-xl font-bold text-[#6D28D9] tabular-nums">
                 {formatWaitTime(
                   calculateWaitMinutes(waitingList.length, centre.avgServiceTimeMinutes)
                 )}
@@ -596,27 +596,27 @@ export function StaffDashboard({
         {/* Right Column: Active Queue Table */}
         <section
           aria-labelledby="active-queue-heading"
-          className="lg:col-span-7 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden"
+          className="lg:col-span-7 bg-white rounded-xl border border-zinc-200 shadow-sm overflow-hidden"
         >
-          <div className="px-6 py-5 border-b border-slate-100 flex items-center justify-between gap-4">
+          <div className="px-6 py-5 border-b border-zinc-100 flex items-center justify-between gap-4">
             <div>
-              <h3 id="active-queue-heading" className="text-base font-bold text-[#0B192C]">
+              <h3 id="active-queue-heading" className="text-base font-bold text-[#1E1035]">
                 Active Queue — {centre.name}
               </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+              <p className="text-xs text-zinc-500 mt-0.5">
                 First-in, first-out order · Wait times update automatically
               </p>
             </div>
-            <span className="font-mono text-sm font-semibold text-[#0B192C] tabular-nums whitespace-nowrap">
+            <span className="font-mono text-sm font-semibold text-[#1E1035] tabular-nums whitespace-nowrap">
               {waitingList.length} {waitingList.length === 1 ? 'person' : 'people'}
             </span>
           </div>
 
           {waitingList.length === 0 ? (
             <div className="px-6 py-14 text-center space-y-2">
-              <Inbox className="w-8 h-8 text-slate-300 mx-auto" />
-              <p className="text-sm font-semibold text-[#0B192C]">Queue is currently empty</p>
-              <p className="text-xs text-slate-500 max-w-sm mx-auto">
+              <Inbox className="w-8 h-8 text-zinc-300 mx-auto" />
+              <p className="text-sm font-semibold text-[#1E1035]">Queue is currently empty</p>
+              <p className="text-xs text-zinc-500 max-w-sm mx-auto">
                 Students who join the {centre.name} queue from the Student Dashboard will appear
                 here in sequential order.
               </p>
@@ -625,7 +625,7 @@ export function StaffDashboard({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="border-b border-slate-100 text-xs font-semibold text-slate-500 bg-slate-50/70">
+                  <tr className="border-b border-zinc-100 text-xs font-semibold text-zinc-500 bg-zinc-50/70">
                     <th className="py-3 pl-6 pr-3 whitespace-nowrap">Pos</th>
                     <th className="py-3 px-3 whitespace-nowrap">Ticket</th>
                     <th className="py-3 px-3 whitespace-nowrap">Student</th>
@@ -633,7 +633,7 @@ export function StaffDashboard({
                     <th className="py-3 pl-3 pr-6 text-right whitespace-nowrap">Est. Wait</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 text-sm">
+                <tbody className="divide-y divide-zinc-100 text-sm">
                   {waitingList.map((ticket, index) => {
                     const position = index + 1;
                     const peopleAhead = index;
@@ -647,27 +647,27 @@ export function StaffDashboard({
                       <tr
                         key={ticket.id}
                         className={`transition-colors ${
-                          isMine ? 'bg-blue-50/60' : 'hover:bg-slate-50/80'
+                          isMine ? 'bg-violet-50/70' : 'hover:bg-zinc-50/80'
                         }`}
                       >
-                        <td className="py-3.5 pl-6 pr-3 font-mono font-semibold text-slate-600 tabular-nums whitespace-nowrap">
+                        <td className="py-3.5 pl-6 pr-3 font-mono font-semibold text-zinc-600 tabular-nums whitespace-nowrap">
                           #{position}
                         </td>
-                        <td className="py-3.5 px-3 font-mono font-bold text-[#0B192C] tabular-nums whitespace-nowrap">
+                        <td className="py-3.5 px-3 font-mono font-bold text-[#1E1035] tabular-nums whitespace-nowrap">
                           {ticket.ticketNumber}
                         </td>
-                        <td className="py-3.5 px-3 text-slate-800 font-medium">
+                        <td className="py-3.5 px-3 text-zinc-800 font-medium">
                           <span>{ticket.studentName}</span>
                           {isMine && (
-                            <span className="ml-2 text-xs font-semibold text-[#2563EB]">
+                            <span className="ml-2 text-xs font-semibold text-[#6D28D9]">
                               (Your ticket)
                             </span>
                           )}
                         </td>
-                        <td className="py-3.5 px-3 font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap">
+                        <td className="py-3.5 px-3 font-mono text-xs text-zinc-500 tabular-nums whitespace-nowrap">
                           {formatTimeShort(ticket.joinedAt)}
                         </td>
-                        <td className="py-3.5 pl-3 pr-6 text-right font-mono font-semibold text-[#2563EB] tabular-nums whitespace-nowrap">
+                        <td className="py-3.5 pl-3 pr-6 text-right font-mono font-semibold text-[#6D28D9] tabular-nums whitespace-nowrap">
                           {peopleAhead === 0 ? 'Next up (0 min)' : formatWaitTime(estWait)}
                         </td>
                       </tr>

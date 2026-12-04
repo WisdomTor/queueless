@@ -94,9 +94,9 @@ export default function App() {
       : `${queueState.centresConfig.length} campus service centres`;
 
   return (
-    <div id="top" className="min-h-screen flex flex-col bg-[#F4F7FB] text-[#0B192C]">
+    <div id="top" className="min-h-screen flex flex-col bg-[#F7F6FA] text-[#1E1035]">
       {/* Clean 3-Zone Top Navigation Bar */}
-      <header className="bg-[#0B192C] text-white border-b border-white/10">
+      <header className="bg-[#1E1035] text-white border-b border-white/10">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
           <a
             href="#top"
@@ -111,7 +111,7 @@ export default function App() {
 
           <nav
             aria-label="Primary Navigation"
-            className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-300"
+            className="hidden md:flex items-center gap-6 text-sm font-medium text-purple-200/80"
           >
             <button
               type="button"
@@ -147,7 +147,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => navigateTo('student')}
-                className="inline-flex items-center px-4 py-2 text-xs font-semibold text-white bg-[#2563EB] hover:bg-[#1D4ED8] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+                className="inline-flex items-center px-4 py-2 text-xs font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
               >
                 Join a Queue
               </button>
@@ -155,7 +155,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleResetDemo}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-white/10 hover:bg-white/20 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-white/10 hover:bg-white/20 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Reset Demo</span>
@@ -175,19 +175,19 @@ export default function App() {
         </main>
       ) : (
         <>
-          {/* Deep Navy Workspace Header & View Switcher */}
-          <div className="bg-[#0F233F] text-white border-b border-slate-200/20">
+          {/* Deep Plum Workspace Header & View Switcher */}
+          <div className="bg-[#2B184B] text-white border-b border-purple-950/20">
             <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-7 flex flex-col md:flex-row md:items-center justify-between gap-6">
               <div className="space-y-1.5 max-w-2xl">
                 <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white text-balance">
                   Your time matters. Don&apos;t stand in line.
                 </h1>
-                <p className="text-sm text-slate-300">
+                <p className="text-sm text-purple-100/80">
                   FUTMINNA queue management across {centreSummaryText}
-                  <span className="mx-2 text-slate-500" aria-hidden="true">
+                  <span className="mx-2 text-purple-300/50" aria-hidden="true">
                     ·
                   </span>
-                  <span className="font-mono text-blue-300 tabular-nums">
+                  <span className="font-mono text-violet-300 tabular-nums">
                     {totalWaiting} {totalWaiting === 1 ? 'student' : 'students'} waiting campus-wide
                   </span>
                 </p>
@@ -197,17 +197,17 @@ export default function App() {
               <div
                 role="tablist"
                 aria-label="Dashboard View Switch"
-                className="inline-flex items-center p-1 bg-[#081322] rounded-xl border border-white/10 self-start md:self-center shrink-0"
+                className="inline-flex items-center p-1 bg-[#130924] rounded-xl border border-white/10 self-start md:self-center shrink-0"
               >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={activeView === 'student'}
                   onClick={() => setActiveView('student')}
-                  className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 ${
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 ${
                     activeView === 'student'
-                      ? 'bg-[#2563EB] text-white shadow-xs'
-                      : 'text-slate-300 hover:text-white'
+                      ? 'bg-[#6D28D9] text-white shadow-xs'
+                      : 'text-purple-200/80 hover:text-white'
                   }`}
                 >
                   <GraduationCap className="w-4 h-4" />
@@ -218,10 +218,10 @@ export default function App() {
                   role="tab"
                   aria-selected={activeView === 'staff'}
                   onClick={() => setActiveView('staff')}
-                  className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 ${
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 ${
                     activeView === 'staff'
-                      ? 'bg-[#2563EB] text-white shadow-xs'
-                      : 'text-slate-300 hover:text-white'
+                      ? 'bg-[#6D28D9] text-white shadow-xs'
+                      : 'text-purple-200/80 hover:text-white'
                   }`}
                 >
                   <ShieldCheck className="w-4 h-4" />
@@ -254,8 +254,8 @@ export default function App() {
       )}
 
       {/* Quiet Footer */}
-      <footer className="border-t border-slate-200 bg-white mt-auto">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+      <footer className="border-t border-zinc-200 bg-white mt-auto">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-zinc-500">
           <span>QueueLess · Federal University of Technology, Minna (FUTMINNA)</span>
           <span>Your time matters. Don&apos;t stand in line.</span>
         </div>

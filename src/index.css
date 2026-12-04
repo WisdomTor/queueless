@@ -8,8 +8,8 @@
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #f4f7fb;
-    color: #0b192c;
+    background-color: #f7f6fa;
+    color: #1e1035;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -17,7 +17,7 @@
   body {
     margin: 0;
     min-height: 100vh;
-    background-color: #f4f7fb;
+    background-color: #f7f6fa;
   }
 }
 
