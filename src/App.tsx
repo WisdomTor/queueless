@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { GraduationCap, ShieldCheck } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
@@ -21,6 +21,20 @@ import { StudentDashboard } from './components/StudentDashboard';
 import { StaffDashboard } from './components/StaffDashboard';
 import { AuthModal } from './components/AuthPanel';
 import { refreshAuthUser } from './lib/authHelpers';
+import {
+  BrowserNotificationStatus,
+  COUNTDOWN_THRESHOLD,
+  QueueAlertItem,
+  buildPositionShiftAlert,
+  computeActiveTicketStatuses,
+  getBrowserNotificationStatus,
+  playQueueChime,
+  requestBrowserNotificationPermission,
+  sendBrowserNotification,
+  unlockAudioContext,
+} from './lib/notifications';
+
+const DEFAULT_PAGE_TITLE = "QueueLess — Your time matters. Don't stand in line.";
 
 type AppView = 'landing' | 'student' | 'staff';
 
@@ -52,9 +66,28 @@ export default function App() {
     ticketNumber: string;
     centreName: string;
   } | null>(null);
+  const [queueAlerts, setQueueAlerts] = useState<QueueAlertItem[]>([]);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('queueless_sound_alerts') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [browserNotifStatus, setBrowserNotifStatus] = useState<BrowserNotificationStatus>(() =>
+    getBrowserNotificationStatus()
+  );
 
   const prevTicketStatusRef = useRef<Map<string, string>>(new Map());
+  const prevActivePosRef = useRef<Map<string, { position: number; status: 'waiting' | 'called' }>>(
+    new Map()
+  );
   const autoSeededRef = useRef(false);
+
+  const activeStatuses = useMemo(
+    () => computeActiveTicketStatuses(centres, myTickets),
+    [centres, myTickets]
+  );
 
   // 1. Subscribe to Firebase Auth
   useEffect(() => {
@@ -74,7 +107,9 @@ export default function App() {
         setIsStaff(false);
         setIsAdmin(false);
         setMyTickets([]);
+        setQueueAlerts([]);
         prevTicketStatusRef.current.clear();
+        prevActivePosRef.current.clear();
       }
     });
     return () => unsubscribe();
@@ -121,6 +156,85 @@ export default function App() {
     });
     return () => unsubscribe();
   }, [user, emailVerified, centres]);
+
+  // 3.5 Detect position shifts inside the 10-person countdown and fire live alerts
+  useEffect(() => {
+    const activeIds = new Set(activeStatuses.map((s) => s.ticket.id));
+    const newAlerts: QueueAlertItem[] = [];
+
+    for (const item of activeStatuses) {
+      const prev = prevActivePosRef.current.get(item.ticket.id);
+      if (prev) {
+        const alert = buildPositionShiftAlert(prev, item);
+        if (alert) {
+          newAlerts.push(alert);
+        }
+      }
+      prevActivePosRef.current.set(item.ticket.id, {
+        position: item.queuePosition,
+        status: item.status,
+      });
+    }
+
+    for (const oldId of Array.from(prevActivePosRef.current.keys())) {
+      if (!activeIds.has(oldId)) {
+        prevActivePosRef.current.delete(oldId);
+      }
+    }
+
+    if (newAlerts.length > 0) {
+      setQueueAlerts((prev) => {
+        const filtered = prev.filter((a) => activeIds.has(a.ticketId));
+        return [...newAlerts, ...filtered].slice(0, 4);
+      });
+
+      const priorityAlert =
+        newAlerts.find((a) => a.kind === 'called') ??
+        newAlerts.find((a) => a.kind === 'next') ??
+        newAlerts[0];
+
+      if (soundEnabled) {
+        playQueueChime(priorityAlert.kind);
+      }
+
+      for (const alert of newAlerts) {
+        sendBrowserNotification(alert.title, alert.message, `queueless-${alert.ticketId}`);
+      }
+    } else {
+      setQueueAlerts((prev) => {
+        const filtered = prev.filter((a) => activeIds.has(a.ticketId));
+        return filtered.length === prev.length ? prev : filtered;
+      });
+    }
+  }, [activeStatuses, soundEnabled]);
+
+  // 3.6 Update browser tab title for countdown tickets (<= 10) or called tickets
+  useEffect(() => {
+    const called = activeStatuses.find((s) => s.status === 'called');
+    if (called) {
+      document.title = `(Your Turn!) ${called.ticket.ticketNumber} · QueueLess`;
+      return;
+    }
+    const closestCountdown = activeStatuses
+      .filter((s) => s.status === 'waiting' && s.queuePosition <= COUNTDOWN_THRESHOLD)
+      .sort((a, b) => a.queuePosition - b.queuePosition)[0];
+
+    if (closestCountdown) {
+      document.title =
+        closestCountdown.queuePosition === 1
+          ? `(#1 Next!) ${closestCountdown.centre.name} · QueueLess`
+          : `(#${closestCountdown.queuePosition}) ${closestCountdown.centre.name} · QueueLess`;
+      return;
+    }
+
+    document.title = DEFAULT_PAGE_TITLE;
+  }, [activeStatuses]);
+
+  useEffect(() => {
+    return () => {
+      document.title = DEFAULT_PAGE_TITLE;
+    };
+  }, []);
 
   // 4. Auto-seed initial demo data once when authorized staff signs into an empty database
   useEffect(() => {
@@ -194,8 +308,38 @@ export default function App() {
     }
   };
 
+  const handleToggleSound = () => {
+    unlockAudioContext();
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('queueless_sound_alerts', String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      if (next) {
+        playQueueChime('shift');
+      }
+      return next;
+    });
+  };
+
+  const handleEnableBrowserAlerts = async () => {
+    unlockAudioContext();
+    const status = await requestBrowserNotificationPermission();
+    setBrowserNotifStatus(status);
+    if (status === 'granted') {
+      sendBrowserNotification(
+        'QueueLess Alerts Enabled',
+        'You will be notified of position shifts starting from #10 down to your turn.',
+        'queueless-alerts-enabled'
+      );
+    }
+  };
+
   const handleJoinQueue = async (centreId: ServiceCentreId) => {
     setActionError(null);
+    unlockAudioContext();
     if (!user) {
       setPendingJoinCentreId(centreId);
       setAuthModalOpen(true);
@@ -422,7 +566,7 @@ export default function App() {
               <StudentDashboard
                 centres={centres}
                 centresLoading={centresLoading}
-                myTickets={myTickets}
+                activeStatuses={activeStatuses}
                 user={user}
                 emailVerified={emailVerified}
                 authLoading={authLoading}
@@ -430,6 +574,15 @@ export default function App() {
                 busyCentreId={busyCentreId}
                 actionError={actionError}
                 lastServedBanner={lastServedBanner}
+                queueAlerts={queueAlerts}
+                soundEnabled={soundEnabled}
+                browserNotifStatus={browserNotifStatus}
+                onToggleSound={handleToggleSound}
+                onEnableBrowserAlerts={handleEnableBrowserAlerts}
+                onDismissAlert={(alertId) =>
+                  setQueueAlerts((prev) => prev.filter((a) => a.id !== alertId))
+                }
+                onClearAlerts={() => setQueueAlerts([])}
                 onOpenAuthModal={() => setAuthModalOpen(true)}
                 onRefreshVerification={handleRefreshVerification}
                 onSignOut={handleSignOut}

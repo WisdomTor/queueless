@@ -7,29 +7,35 @@ import {
   ArrowRight,
   X,
   CheckCircle2,
+  Bell,
   BellRing,
   LogIn,
   LogOut,
   AlertCircle,
   MailCheck,
   RefreshCw,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   ServiceCentreId,
   calculateWaitMinutes,
   formatWaitTime,
 } from '../lib/queue';
-import {
-  FirestoreCentreDoc,
-  FirestoreTicketDoc,
-} from '../lib/firestoreQueue';
+import { FirestoreCentreDoc } from '../lib/firestoreQueue';
 import { getCentreIcon } from '../lib/centreIcons';
 import { formatAuthError, resendVerification } from '../lib/authHelpers';
+import {
+  BrowserNotificationStatus,
+  COUNTDOWN_THRESHOLD,
+  ComputedTicketStatus,
+  QueueAlertItem,
+} from '../lib/notifications';
 
 interface StudentDashboardProps {
   centres: FirestoreCentreDoc[];
   centresLoading: boolean;
-  myTickets: FirestoreTicketDoc[];
+  activeStatuses: ComputedTicketStatus[];
   user: User | null;
   emailVerified: boolean;
   authLoading: boolean;
@@ -41,6 +47,13 @@ interface StudentDashboardProps {
     ticketNumber: string;
     centreName: string;
   } | null;
+  queueAlerts: QueueAlertItem[];
+  soundEnabled: boolean;
+  browserNotifStatus: BrowserNotificationStatus;
+  onToggleSound: () => void;
+  onEnableBrowserAlerts: () => Promise<void>;
+  onDismissAlert: (alertId: string) => void;
+  onClearAlerts: () => void;
   onOpenAuthModal: () => void;
   onRefreshVerification: () => Promise<boolean>;
   onSignOut: () => Promise<void>;
@@ -51,19 +64,10 @@ interface StudentDashboardProps {
   onGoToStaff: () => void;
 }
 
-interface ComputedTicketStatus {
-  ticket: FirestoreTicketDoc;
-  centre: FirestoreCentreDoc;
-  status: 'called' | 'waiting';
-  queuePosition: number;
-  peopleAhead: number;
-  estimatedWaitMinutes: number;
-}
-
 export function StudentDashboard({
   centres,
   centresLoading,
-  myTickets,
+  activeStatuses,
   user,
   emailVerified,
   authLoading,
@@ -71,6 +75,13 @@ export function StudentDashboard({
   busyCentreId,
   actionError,
   lastServedBanner,
+  queueAlerts,
+  soundEnabled,
+  browserNotifStatus,
+  onToggleSound,
+  onEnableBrowserAlerts,
+  onDismissAlert,
+  onClearAlerts,
   onOpenAuthModal,
   onRefreshVerification,
   onSignOut,
@@ -82,42 +93,6 @@ export function StudentDashboard({
 }: StudentDashboardProps) {
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyNotice, setVerifyNotice] = useState<string | null>(null);
-  const activeTicketsByCentre = new Map<string, FirestoreTicketDoc>();
-  for (const ticket of myTickets) {
-    if (ticket.status === 'waiting' || ticket.status === 'called') {
-      activeTicketsByCentre.set(ticket.centreId, ticket);
-    }
-  }
-
-  const activeStatuses: ComputedTicketStatus[] = [];
-  for (const centre of centres) {
-    const ticket = activeTicketsByCentre.get(centre.id);
-    if (!ticket) continue;
-
-    if (centre.nowServing?.ticketId === ticket.id || ticket.status === 'called') {
-      activeStatuses.push({
-        ticket,
-        centre,
-        status: 'called',
-        queuePosition: 0,
-        peopleAhead: 0,
-        estimatedWaitMinutes: 0,
-      });
-      continue;
-    }
-
-    const index = centre.waitingOrder.findIndex((slot) => slot.ticketId === ticket.id);
-    if (index !== -1) {
-      activeStatuses.push({
-        ticket,
-        centre,
-        status: 'waiting',
-        queuePosition: index + 1,
-        peopleAhead: index,
-        estimatedWaitMinutes: calculateWaitMinutes(index, centre.avgServiceTimeMinutes),
-      });
-    }
-  }
 
   const getCentreTicketStatus = (centreId: string): ComputedTicketStatus | null =>
     activeStatuses.find((s) => s.centre.id === centreId) ?? null;
@@ -266,6 +241,124 @@ export function StudentDashboard({
         </div>
       )}
 
+      {/* Queue Alert Preferences Bar */}
+      <div className="bg-white rounded-xl border border-zinc-200 px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 text-xs text-zinc-600">
+          <Bell className="w-4 h-4 text-[#6D28D9] shrink-0" />
+          <span>
+            Live countdown alerts start automatically from the{' '}
+            <span className="font-semibold text-[#1E1035]">#{COUNTDOWN_THRESHOLD}th person</span>{' '}
+            down to your turn.
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onToggleSound}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+              soundEnabled
+                ? 'bg-violet-50 border-violet-200 text-[#6D28D9]'
+                : 'bg-zinc-100 border-zinc-200 text-zinc-600 hover:text-[#1E1035]'
+            }`}
+          >
+            {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+            <span>{soundEnabled ? 'Sound On' : 'Sound Muted'}</span>
+          </button>
+
+          {browserNotifStatus === 'granted' ? (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 whitespace-nowrap">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Browser Alerts On</span>
+            </span>
+          ) : browserNotifStatus === 'default' ? (
+            <button
+              type="button"
+              onClick={() => void onEnableBrowserAlerts()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#6D28D9] hover:bg-[#5B21B6] rounded-lg transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <BellRing className="w-3.5 h-3.5" />
+              <span>Enable Browser Alerts</span>
+            </button>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-zinc-100 text-zinc-600 whitespace-nowrap">
+              <span>
+                {browserNotifStatus === 'denied'
+                  ? 'Browser pop-ups blocked · In-app & sound active'
+                  : 'In-app & sound alerts active'}
+              </span>
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* Live Position Shift Notifications Stack */}
+      {queueAlerts.length > 0 && (
+        <section aria-live="polite" aria-label="Queue position alerts" className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-[#1E1035]">Live Position Updates</span>
+            {queueAlerts.length > 1 && (
+              <button
+                type="button"
+                onClick={onClearAlerts}
+                className="text-xs font-semibold text-zinc-500 hover:text-[#1E1035] cursor-pointer"
+              >
+                Clear all
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            {queueAlerts.map((alert) => {
+              const isCalledAlert = alert.kind === 'called';
+              const isNextAlert = alert.kind === 'next';
+              return (
+                <div
+                  key={alert.id}
+                  className={`rounded-xl border px-5 py-3.5 flex items-start sm:items-center justify-between gap-4 shadow-xs ${
+                    isCalledAlert
+                      ? 'bg-[#1E1035] text-white border-[#6D28D9]'
+                      : isNextAlert
+                        ? 'bg-violet-50 text-[#1E1035] border-violet-300'
+                        : 'bg-white text-[#1E1035] border-violet-200'
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <BellRing
+                      className={`w-4 h-4 shrink-0 mt-0.5 ${
+                        isCalledAlert ? 'text-emerald-400' : 'text-[#6D28D9]'
+                      }`}
+                    />
+                    <div className="space-y-0.5">
+                      <div className="text-sm font-bold leading-snug">{alert.title}</div>
+                      <p
+                        className={`text-xs ${
+                          isCalledAlert ? 'text-purple-200/85' : 'text-zinc-600'
+                        }`}
+                      >
+                        {alert.message}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onDismissAlert(alert.id)}
+                    aria-label="Dismiss position alert"
+                    className={`p-1.5 rounded-lg transition-colors cursor-pointer shrink-0 ${
+                      isCalledAlert
+                        ? 'text-purple-200 hover:text-white hover:bg-white/10'
+                        : 'text-zinc-400 hover:text-[#1E1035] hover:bg-zinc-100'
+                    }`}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Active Tickets Summary Section */}
       {activeStatuses.length > 0 && (
         <section id="active-tickets" aria-labelledby="active-tickets-heading" className="space-y-4">
@@ -341,6 +434,55 @@ export function StudentDashboard({
                       </div>
                     </div>
                   </div>
+
+                  {/* 10-Person Countdown Strip */}
+                  {isCalled || statusItem.queuePosition <= COUNTDOWN_THRESHOLD ? (
+                    <div className="space-y-2 pt-3 border-t border-white/10">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-medium text-violet-200">
+                          {isCalled
+                            ? 'Called to counter now'
+                            : statusItem.queuePosition === 1
+                              ? 'Countdown: You are next (#1)'
+                              : `10-person countdown active · #${statusItem.queuePosition} of ${COUNTDOWN_THRESHOLD}`}
+                        </span>
+                        <span className="font-mono tabular-nums text-violet-300">
+                          {isCalled
+                            ? 'Now'
+                            : `${statusItem.peopleAhead} ${statusItem.peopleAhead === 1 ? 'person' : 'people'} ahead`}
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            isCalled || statusItem.queuePosition === 1
+                              ? 'bg-emerald-400'
+                              : 'bg-violet-400'
+                          } ${
+                            isCalled
+                              ? 'w-full'
+                              : ({
+                                  1: 'w-full',
+                                  2: 'w-[90%]',
+                                  3: 'w-[80%]',
+                                  4: 'w-[70%]',
+                                  5: 'w-[60%]',
+                                  6: 'w-[50%]',
+                                  7: 'w-[40%]',
+                                  8: 'w-[30%]',
+                                  9: 'w-[20%]',
+                                  10: 'w-[10%]',
+                                }[statusItem.queuePosition] ?? 'w-[10%]')
+                          }`}
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="pt-3 border-t border-white/10 text-xs text-purple-200/70">
+                      Countdown alerts will begin automatically at position #{COUNTDOWN_THRESHOLD} (
+                      {statusItem.queuePosition - COUNTDOWN_THRESHOLD} spots away).
+                    </div>
+                  )}
 
                   <div className="flex items-center justify-between gap-4 pt-2">
                     <span className="text-xs text-purple-200/75">
