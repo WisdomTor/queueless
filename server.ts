@@ -307,6 +307,14 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
 
+  app.get('/api/maps-config', (_req: Request, res: Response) => {
+    const apiKey =
+      process.env.VITE_GOOGLE_MAPS_API_KEY ||
+      process.env.GOOGLE_MAPS_API_KEY ||
+      '';
+    res.json({ apiKey });
+  });
+
   app.post('/api/ai/chat', async (req: Request, res: Response) => {
     try {
       const body = (req.body ?? {}) as ChatRequestBody;

@@ -1144,9 +1144,33 @@ export function CampusMapAIView({
       text: 'Hi! Ask me about any place around FUTMINNA, directions between campus gates and centres, nearby spots, or which QueueLess line is fastest right now.',
     },
   ]);
+  const [mapsApiKey, setMapsApiKey] = useState<string>(MAPS_API_KEY);
+  const [mapsConfigLoading, setMapsConfigLoading] = useState<boolean>(!MAPS_API_KEY);
   const [chatInput, setChatInput] = useState('');
   const [chatLoading, setChatLoading] = useState(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (MAPS_API_KEY) return;
+    let cancelled = false;
+    fetch('/api/maps-config')
+      .then((res) => (res.ok ? res.json() : { apiKey: '' }))
+      .then((data: { apiKey?: string }) => {
+        if (cancelled) return;
+        if (typeof data.apiKey === 'string' && data.apiKey.trim()) {
+          setMapsApiKey(data.apiKey.trim());
+        }
+        setMapsConfigLoading(false);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setMapsConfigLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -1331,8 +1355,15 @@ export function CampusMapAIView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left 7 Cols: Interactive Google Map & Directions */}
         <div className="lg:col-span-7">
-          {MAPS_API_KEY ? (
-            <APIProvider apiKey={MAPS_API_KEY} language="en" region="NG">
+          {mapsConfigLoading ? (
+            <div className="bg-white rounded-xl border border-zinc-200 p-8 h-[480px] flex flex-col items-center justify-center text-center space-y-2">
+              <div className="w-6 h-6 rounded-full border-2 border-[#6D28D9] border-t-transparent animate-spin" />
+              <div className="text-sm font-semibold text-[#1E1035]">
+                Loading campus map configuration...
+              </div>
+            </div>
+          ) : mapsApiKey ? (
+            <APIProvider apiKey={mapsApiKey} language="en" region="NG">
               <CampusMapInner
                 centres={centres}
                 userLocation={userLocation}
@@ -1365,10 +1396,12 @@ export function CampusMapAIView({
             <div className="bg-white rounded-xl border border-zinc-200 p-8 text-center space-y-2">
               <AlertCircle className="w-6 h-6 text-amber-600 mx-auto" />
               <div className="text-sm font-bold text-[#1E1035]">
-                Google Maps configuration missing
+                Google Maps API key not found
               </div>
-              <p className="text-xs text-zinc-600">
-                Enable Google Maps Platform setup to display the live campus map and directions.
+              <p className="text-xs text-zinc-600 max-w-md mx-auto">
+                Make sure <span className="font-mono font-semibold">VITE_GOOGLE_MAPS_API_KEY</span>{' '}
+                is enabled in <strong>Settings &gt; Secrets</strong> (or Google Maps setup in the
+                AI Studio sidebar) and reload the app.
               </p>
             </div>
           )}
