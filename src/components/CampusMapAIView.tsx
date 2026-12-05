@@ -1154,7 +1154,15 @@ export function CampusMapAIView({
     if (MAPS_API_KEY) return;
     let cancelled = false;
     fetch('/api/maps-config')
-      .then((res) => (res.ok ? res.json() : { apiKey: '' }))
+      .then(async (res) => {
+        if (!res.ok) return { apiKey: '' };
+        const text = await res.text();
+        try {
+          return JSON.parse(text) as { apiKey?: string };
+        } catch {
+          return { apiKey: '' };
+        }
+      })
       .then((data: { apiKey?: string }) => {
         if (cancelled) return;
         if (typeof data.apiKey === 'string' && data.apiKey.trim()) {
@@ -1285,12 +1293,21 @@ export function CampusMapAIView({
         }),
       });
 
-      const data = (await response.json()) as {
+      const rawText = await response.text();
+      let data: {
         reply?: string;
         sources?: GroundingSource[];
         groundingFallbackNotice?: boolean;
         error?: string;
-      };
+      } = {};
+
+      try {
+        data = rawText ? (JSON.parse(rawText) as typeof data) : {};
+      } catch {
+        throw new Error(
+          `AI endpoint returned an unexpected response (${response.status}). Ensure GEMINI_API_KEY is configured in your environment variables.`
+        );
+      }
 
       if (!response.ok) {
         throw new Error(data.error || `Request failed (${response.status})`);
@@ -1399,9 +1416,10 @@ export function CampusMapAIView({
                 Google Maps API key not found
               </div>
               <p className="text-xs text-zinc-600 max-w-md mx-auto">
-                Make sure <span className="font-mono font-semibold">VITE_GOOGLE_MAPS_API_KEY</span>{' '}
-                is enabled in <strong>Settings &gt; Secrets</strong> (or Google Maps setup in the
-                AI Studio sidebar) and reload the app.
+                Add <span className="font-mono font-semibold">VITE_GOOGLE_MAPS_API_KEY</span>{' '}
+                (and <span className="font-mono font-semibold">GEMINI_API_KEY</span>) in{' '}
+                <strong>Settings &gt; Secrets</strong> or your deployment Environment Variables and
+                reload.
               </p>
             </div>
           )}
