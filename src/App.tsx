@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
-import { GraduationCap, ShieldCheck } from 'lucide-react';
+import { GraduationCap, MapPin, ShieldCheck } from 'lucide-react';
 import { auth, googleProvider } from './firebase';
 import { NewServiceCentreInput, ServiceCentreId } from './lib/queue';
 import {
@@ -20,6 +20,7 @@ import {
 import { LandingPage } from './components/LandingPage';
 import { StudentDashboard } from './components/StudentDashboard';
 import { StaffDashboard } from './components/StaffDashboard';
+import { CampusMapAIView } from './components/CampusMapAIView';
 import { AuthModal } from './components/AuthPanel';
 import { refreshAuthUser } from './lib/authHelpers';
 import {
@@ -38,7 +39,7 @@ import {
 
 const DEFAULT_PAGE_TITLE = "QueueLess — Your time matters. Don't stand in line.";
 
-type AppView = 'landing' | 'student' | 'staff';
+type AppView = 'landing' | 'student' | 'staff' | 'map';
 
 export default function App() {
   const [activeView, setActiveView] = useState<AppView>('landing');
@@ -79,6 +80,7 @@ export default function App() {
   const [browserNotifStatus, setBrowserNotifStatus] = useState<BrowserNotificationStatus>(() =>
     getBrowserNotificationStatus()
   );
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
 
   const prevTicketStatusRef = useRef<Map<string, string>>(new Map());
   const prevActivePosRef = useRef<Map<string, { position: number; status: 'waiting' | 'called' }>>(
@@ -212,6 +214,16 @@ export default function App() {
 
   useEffect(() => {
     void registerNotificationServiceWorker();
+  }, []);
+
+  useEffect(() => {
+    const handleQuotaExceeded = () => {
+      setMapsQuotaExceeded(true);
+    };
+    window.addEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+    return () => {
+      window.removeEventListener('gmp-quota-exceeded', handleQuotaExceeded);
+    };
   }, []);
 
   // 3.6 Update browser tab title for countdown tickets (<= 10) or called tickets
@@ -436,6 +448,23 @@ export default function App() {
 
   return (
     <div id="top" className="min-h-screen flex flex-col bg-[#F7F6FA] text-[#1E1035]">
+      {mapsQuotaExceeded && (
+        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+          <span>
+            Google Maps Platform quota reached. If you are the app owner, visit{' '}
+            <a
+              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="underline font-semibold text-amber-950 hover:text-amber-800"
+            >
+              maps developer site
+            </a>{' '}
+            for instructions to update your account.
+          </span>
+        </div>
+      )}
+
       {/* Clean 3-Zone Top Navigation Bar */}
       <header className="bg-[#1E1035] text-white border-b border-white/10">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
@@ -474,6 +503,15 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => navigateTo('map')}
+              className={`hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                activeView === 'map' ? 'text-white' : ''
+              }`}
+            >
+              Campus Map &amp; AI
+            </button>
+            <button
+              type="button"
               onClick={() => navigateTo('staff')}
               className={`hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 activeView === 'staff' ? 'text-white' : ''
@@ -483,7 +521,17 @@ export default function App() {
             </button>
           </nav>
 
-          <div className="flex items-center shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            {activeView === 'landing' && (
+              <button
+                type="button"
+                onClick={() => navigateTo('map')}
+                className="md:hidden inline-flex items-center gap-1 px-3 py-2 text-xs font-semibold text-purple-100 bg-white/10 hover:bg-white/20 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <MapPin className="w-3.5 h-3.5" />
+                <span>Map &amp; AI</span>
+              </button>
+            )}
             {activeView === 'landing' ? (
               <button
                 type="button"
@@ -542,18 +590,18 @@ export default function App() {
                 </p>
               </div>
 
-              {/* Student / Staff Dashboard Switch */}
+              {/* Student / Campus Map & AI / Staff Dashboard Switch */}
               <div
                 role="tablist"
                 aria-label="Dashboard View Switch"
-                className="inline-flex items-center p-1 bg-[#130924] rounded-xl border border-white/10 self-start md:self-center shrink-0"
+                className="inline-flex flex-wrap items-center p-1 bg-[#130924] rounded-xl border border-white/10 self-start md:self-center shrink-0"
               >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={activeView === 'student'}
                   onClick={() => navigateTo('student')}
-                  className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 ${
+                  className={`inline-flex items-center gap-2 px-3.5 sm:px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 ${
                     activeView === 'student'
                       ? 'bg-[#6D28D9] text-white shadow-xs'
                       : 'text-purple-200/80 hover:text-white'
@@ -565,9 +613,23 @@ export default function App() {
                 <button
                   type="button"
                   role="tab"
+                  aria-selected={activeView === 'map'}
+                  onClick={() => navigateTo('map')}
+                  className={`inline-flex items-center gap-2 px-3.5 sm:px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 ${
+                    activeView === 'map'
+                      ? 'bg-[#6D28D9] text-white shadow-xs'
+                      : 'text-purple-200/80 hover:text-white'
+                  }`}
+                >
+                  <MapPin className="w-4 h-4" />
+                  <span>Campus Map &amp; AI</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
                   aria-selected={activeView === 'staff'}
                   onClick={() => navigateTo('staff')}
-                  className={`inline-flex items-center gap-2 px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 ${
+                  className={`inline-flex items-center gap-2 px-3.5 sm:px-4 py-2.5 min-h-[40px] text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-400 ${
                     activeView === 'staff'
                       ? 'bg-[#6D28D9] text-white shadow-xs'
                       : 'text-purple-200/80 hover:text-white'
@@ -610,6 +672,15 @@ export default function App() {
                 onCancelTicket={handleCancelTicket}
                 onDismissBanner={() => setLastServedBanner(null)}
                 onGoToStaff={() => navigateTo('staff')}
+              />
+            ) : activeView === 'map' ? (
+              <CampusMapAIView
+                centres={centres}
+                onJoinQueue={async (centreId) => {
+                  await handleJoinQueue(centreId);
+                  navigateTo('student');
+                }}
+                onOpenStudentPortal={() => navigateTo('student')}
               />
             ) : (
               <StaffDashboard
